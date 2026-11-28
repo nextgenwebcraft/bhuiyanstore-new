@@ -2451,7 +2451,7 @@ export async function dashboardOf(
   const canSeeProfit = canSeeCost && access.permissions.includes("report.profit_view");
   const dates = { gte: toDbDate(range.from), lte: toDbDate(range.to) };
   const active = await liveOpening(ctx.db, companyId);
-  const [run, names, products, sheets, receipts, handoverShorts, handoverRows] = await Promise.all([
+  const [run, names, products, sheets, receipts, handoverShorts, postedSheets] = await Promise.all([
     rangeRun(ctx.db, access, range.from, range.to, active),
     ctx.db.staff.findMany({
       where: { tenantId: access.company.tenantId },
@@ -2467,18 +2467,50 @@ export async function dashboardOf(
     }),
     listHandoverShorts(ctx.db, companyId, range.from, range.to),
     ctx.db.dsrDay.findMany({
-      where: {
-        companyId,
-        date: dates,
-        status: "posted",
-        OR: [
-          { handoverStatus: { in: ["pending", "approved"] } },
-          { handoverStatus: "none", cashHandedOver: { not: null } },
-        ],
-      },
-      select: { handoverStatus: true, cashHandedOver: true },
+      where: { companyId, date: dates, status: "posted" },
+      select: { date: true, handoverStatus: true, cashHandedOver: true },
       orderBy: { date: "desc" },
     }),
+  ]);
+  const handoverRows = postedSheets.filter(
+    (r) =>
+      r.handoverStatus === "pending" ||
+      r.handoverStatus === "approved" ||
+      (r.handoverStatus === "none" && r.cashHandedOver != null),
+  );
+  const summaryByDate = run
+    ? run.output.days.flatMap((day, index) => {
+        const input = run.input[index];
+        return input ? [{ date: day.date, summary: summarizeDay(day, input) }] : [];
+      })
+    : [];
+  // A day is approved only when every posted sheet that day is; its cash is then settled.
+  const approvedDates = (() => {
+    const byDate = new Map<string, boolean>();
+    for (const sheet of postedSheets) {
+      const date = fromDbDate(sheet.date);
+      byDate.set(date, (byDate.get(date) ?? true) && sheet.handoverStatus === "approved");
+    }
+    return new Set([...byDate].flatMap(([date, approved]) => (approved ? [date] : [])));
+  })();
+  const approvedCash = sumAmounts([
+    "0",
+    ...summaryByDate.flatMap(({ date, summary: s }) =>
+      approvedDates.has(date)
+        ? [
+            dashboardTotals({
+              issuedValue: s.issuedValue,
+              returnValue: s.returnValue,
+              damageSaleValue: s.damageSaleValue,
+              commission: s.commission,
+              expenses: s.expenses,
+              staffCost: s.staffCost,
+              marketDueCreated: s.marketDueCreated,
+              oldDuesCollected: s.oldDuesCollected,
+            }).cashInHand,
+          ]
+        : [],
+    ),
   ]);
   const cashInHandHandover = (() => {
     // Pending: explicit submit, or হাতে জমা amount saved on a posted sheet not yet approved.
@@ -2500,12 +2532,7 @@ export async function dashboardOf(
     }
     return { status: "none" as const, amount: null };
   })();
-  const summaries = run
-    ? run.output.days.flatMap((day, index) => {
-        const input = run.input[index];
-        return input ? [summarizeDay(day, input)] : [];
-      })
-    : [];
+  const summaries = summaryByDate.map((row) => row.summary);
   const total = (pick: (s: (typeof summaries)[number]) => string) =>
     sumAmounts(summaries.map(pick));
   const staffName = new Map(names.map((s) => [s.id, s.name]));
@@ -2577,7 +2604,13 @@ export async function dashboardOf(
           totalCost: totals.totalCost,
           profitCost: totals.profitCost,
           cashInHand: totals.cashInHand,
-          cashInHandHandover,
+          cashInHandHandover: {
+            ...cashInHandHandover,
+            approvedAmount: approvedCash,
+            pendingAmount: roundSettlement(
+              toDecimal(totals.cashInHand).sub(toDecimal(approvedCash)),
+            ),
+          },
         }
       : {}),
     postedSummaryCount: sheets,

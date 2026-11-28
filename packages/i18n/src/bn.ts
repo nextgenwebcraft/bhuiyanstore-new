@@ -923,6 +923,7 @@ export const bn = {
   "dashboard.card.totalSales": "মোট বিক্রি",
   "dashboard.card.srCost": "এসআর খরচ",
   "dashboard.card.cashInHand": "হাতে জমা",
+  "dashboard.card.cashInHandApproved": "মোট অ্যাপ্রুভ",
   "dashboard.card.handoverShort": "হাতে জমার শর্ট",
   "dashboard.card.totalCost": "মোট খরচ",
   "dashboard.card.profitCost": "অপারেটিং + ডিএসআর",
