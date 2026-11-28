@@ -103,18 +103,29 @@ function CapitalBody({
 
   return (
     <div className="flex flex-col gap-8">
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile
-          large
-          tone="brand"
-          label={t("capital.total")}
-          value={formatMoney(data.current.total)}
-          hint={`${t("capital.asOf")} — ${formatShortDate(data.asOf)}`}
-        />
-        <StatTile label={t("capital.undelivered")} value={formatMoney(data.current.undelivered)} />
-        <StatTile label={t("capital.stock")} value={formatMoney(data.current.stock)} />
-        <StatTile label={t("capital.marketDue")} value={formatMoney(data.current.marketDue)} />
-      </dl>
+      {data.yearStats ? (
+        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatTile
+            large
+            tone="brand"
+            label={`${t("capital.total")} (${t("capital.average.daily")})`}
+            value={formatMoney(data.yearStats.average.total)}
+            hint={`${toBengaliDigits(data.year)} — ${t("capital.average.days").replace(
+              "{days}",
+              toBengaliDigits(String(data.yearStats.days)),
+            )}`}
+          />
+          <StatTile
+            label={t("capital.undelivered")}
+            value={formatMoney(data.yearStats.average.undelivered)}
+          />
+          <StatTile label={t("capital.stock")} value={formatMoney(data.yearStats.average.stock)} />
+          <StatTile
+            label={t("capital.marketDue")}
+            value={formatMoney(data.yearStats.average.marketDue)}
+          />
+        </dl>
+      ) : null}
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
