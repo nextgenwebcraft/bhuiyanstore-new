@@ -61,6 +61,37 @@ describe("dashboard cards (D107 / D133)", () => {
     expect(chain.find((c) => c.label === "dashboard.card.cashInHand")?.value).toBe("900.00");
   });
 
+  it("হাতে জমা shows only the pending part, with the approved part under it", () => {
+    const cash = (d: DashboardSummary) =>
+      chainCards(d).find((c) => c.label === "dashboard.card.cashInHand");
+    const pending = cash(
+      summary({
+        cashInHand: "1000.00",
+        cashInHandHandover: {
+          status: "pending",
+          amount: null,
+          approvedAmount: "700.00",
+          pendingAmount: "300.00",
+        },
+      }),
+    );
+    expect(pending?.value).toBe("300.00");
+    expect(pending?.hint).toContain("৭০০.০০");
+    const approved = cash(
+      summary({
+        cashInHand: "1000.00",
+        cashInHandHandover: {
+          status: "approved",
+          amount: null,
+          approvedAmount: "1000.00",
+          pendingAmount: "0.00",
+        },
+      }),
+    );
+    expect(approved?.value).toBe("1000.00");
+    expect(approved?.hint).toBeUndefined();
+  });
+
   it("মোট ড্যামেজ card shows all-kinds damageTotal outside the cash chain", () => {
     const d = summary({ damageTotal: "416.43", damageSaleValue: "0.00" });
     expect(summaryCards(d, true).find((c) => c.label === "dashboard.card.damage")).toMatchObject({

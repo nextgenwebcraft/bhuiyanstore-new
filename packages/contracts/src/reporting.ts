@@ -101,6 +101,13 @@ export const dashboardSummarySchema = z.object({
     .object({
       status: z.enum(["none", "pending", "approved"]),
       amount: decimalStringSchema.nullable(),
+      /**
+       * হাতে জমা of the days whose sheets are all Super-Admin approved in the range. A day with
+       * any sheet not yet approved (or no posted sheet) counts as pending.
+       */
+      approvedAmount: decimalStringSchema.default("0.00"),
+      /** `cashInHand` − `approvedAmount`: what is still waiting for approval. */
+      pendingAmount: decimalStringSchema.default("0.00"),
     })
     .optional(),
   /** D107 মোট বিক্রি: issuedValue − returnValue. */

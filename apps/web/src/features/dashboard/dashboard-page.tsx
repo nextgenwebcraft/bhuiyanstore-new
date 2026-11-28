@@ -110,6 +110,8 @@ type Card = {
   tone?: StatTone | "result";
   /** Its step in the calculation chain: subtracted (−), added (+) or a result (=). */
   op?: "minus" | "plus" | "equals";
+  /** A small line under the value, already formatted. */
+  hint?: string;
 };
 
 /**
@@ -118,6 +120,19 @@ type Card = {
  * `summaryCards`, not in this arithmetic chain.
  */
 export function chainCards(d: DashboardSummary): Card[] {
+  // While some days still wait for approval the card shows only what is pending, and the
+  // already-approved part sits under it; with nothing pending it shows the whole হাতে জমা.
+  const handover = d.cashInHandHandover;
+  const pendingOnly = handover?.status === "pending";
+  const approvedAmount = handover?.approvedAmount;
+  const cashInHand: Pick<Card, "value" | "hint"> = pendingOnly
+    ? {
+        value: handover.pendingAmount,
+        ...(approvedAmount !== undefined && !new Decimal(approvedAmount).isZero()
+          ? { hint: `${t("dashboard.card.cashInHandApproved")}: ${money(approvedAmount)}` }
+          : {}),
+      }
+    : { value: d.cashInHand };
   return [
     { label: "dashboard.card.issued", value: d.issuedValue, tone: "info" },
     { label: "dashboard.card.returned", value: d.returnValue, op: "minus" },
@@ -128,7 +143,7 @@ export function chainCards(d: DashboardSummary): Card[] {
     { label: "dashboard.card.staffCost", value: d.staffCost, op: "minus" },
     { label: "dashboard.card.newDue", value: d.marketDueCreated, op: "minus" },
     { label: "dashboard.card.dueCollected", value: d.oldDuesCollected, op: "plus" },
-    { label: "dashboard.card.cashInHand", value: d.cashInHand, op: "equals", tone: "result" },
+    { label: "dashboard.card.cashInHand", ...cashInHand, op: "equals", tone: "result" },
   ];
 }
 
@@ -271,6 +286,7 @@ export function SummaryCards({
                 <StatTile
                   label={card.op ? `${OP_SIGN[card.op]} ${t(card.label)}` : t(card.label)}
                   value={money(card.value)}
+                  {...(card.hint ? { hint: card.hint } : {})}
                   tone={
                     card.tone === "result"
                       ? card.value.trim().startsWith("-")

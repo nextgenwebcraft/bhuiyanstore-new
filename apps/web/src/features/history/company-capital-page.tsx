@@ -103,29 +103,29 @@ function CapitalBody({
 
   return (
     <div className="flex flex-col gap-8">
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile
-          large
-          tone="brand"
-          label={t("capital.total")}
-          value={formatMoney(data.current.total)}
-          hint={`${t("capital.asOf")} — ${formatShortDate(data.asOf)}`}
-        />
-        <StatTile label={t("capital.undelivered")} value={formatMoney(data.current.undelivered)} />
-        <StatTile label={t("capital.stock")} value={formatMoney(data.current.stock)} />
-        <StatTile label={t("capital.marketDue")} value={formatMoney(data.current.marketDue)} />
-      </dl>
-
-      <section className="rounded-xl border border-border bg-surface p-4">
-        <h2 className="text-base font-semibold tracking-tight">{t("capital.how.title")}</h2>
-        <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-text-muted">
-          <li>{t("capital.how.undelivered")}</li>
-          <li>{t("capital.how.stock")}</li>
-          <li>{t("capital.how.marketDue")}</li>
-          <li>{t("capital.how.day")}</li>
-          <li>{t("capital.how.average")}</li>
-        </ol>
-      </section>
+      {data.yearStats ? (
+        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatTile
+            large
+            tone="brand"
+            label={`${t("capital.total")} (${t("capital.average.daily")})`}
+            value={formatMoney(data.yearStats.average.total)}
+            hint={`${toBengaliDigits(data.year)} — ${t("capital.average.days").replace(
+              "{days}",
+              toBengaliDigits(String(data.yearStats.days)),
+            )}`}
+          />
+          <StatTile
+            label={t("capital.undelivered")}
+            value={formatMoney(data.yearStats.average.undelivered)}
+          />
+          <StatTile label={t("capital.stock")} value={formatMoney(data.yearStats.average.stock)} />
+          <StatTile
+            label={t("capital.marketDue")}
+            value={formatMoney(data.yearStats.average.marketDue)}
+          />
+        </dl>
+      ) : null}
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -195,6 +195,17 @@ function CapitalBody({
               .replace("{highDate}", formatShortDate(data.yearStats.highest.date))}
           </p>
         ) : null}
+      </section>
+
+      <section className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="text-base font-semibold tracking-tight">{t("capital.how.title")}</h2>
+        <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-text-muted">
+          <li>{t("capital.how.undelivered")}</li>
+          <li>{t("capital.how.stock")}</li>
+          <li>{t("capital.how.marketDue")}</li>
+          <li>{t("capital.how.day")}</li>
+          <li>{t("capital.how.average")}</li>
+        </ol>
       </section>
 
       <section className="flex flex-col gap-3">
