@@ -108,6 +108,20 @@ export const dashboardSummarySchema = z.object({
       approvedAmount: decimalStringSchema.default("0.00"),
       /** `cashInHand` − `approvedAmount`: what is still waiting for approval. */
       pendingAmount: decimalStringSchema.default("0.00"),
+      /**
+       * The days that make up `pendingAmount`, newest first: each day's হাতে জমা that is not yet
+       * approved. `approvable` is false while the day has no sheet waiting for approval (e.g. the
+       * হাতে জমা was never submitted), so the dashboard can send the user to that day's sheet.
+       */
+      pendingDays: z
+        .array(
+          z.object({
+            date: businessDateSchema,
+            amount: decimalStringSchema,
+            approvable: z.boolean(),
+          }),
+        )
+        .default([]),
     })
     .optional(),
   /** D107 মোট বিক্রি: issuedValue − returnValue. */

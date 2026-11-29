@@ -72,6 +72,7 @@ describe("dashboard cards (D107 / D133)", () => {
           amount: null,
           approvedAmount: "700.00",
           pendingAmount: "300.00",
+          pendingDays: [{ date: "2026-11-17", approvable: true, amount: "300.00" }],
         },
       }),
     );
@@ -85,6 +86,7 @@ describe("dashboard cards (D107 / D133)", () => {
           amount: null,
           approvedAmount: "1000.00",
           pendingAmount: "0.00",
+          pendingDays: [],
         },
       }),
     );
