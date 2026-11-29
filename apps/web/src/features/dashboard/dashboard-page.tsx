@@ -44,6 +44,7 @@ import { useCurrentWorkspace } from "@/features/shell/workspace-context";
 import { DashboardTargetStrip } from "@/features/targets/dashboard-targets";
 import { useToday } from "@/lib/today";
 import { MonthlySalesChart } from "./monthly-sales-chart";
+import { PendingHandoverDialog } from "./pending-handover-dialog";
 import { parsePeriod, periodForRange, periodParam, periodRange, type Period } from "./period";
 
 const nonZero = (value: string) => !new Decimal(value).isZero();
@@ -187,7 +188,7 @@ function CashInHandHandoverBadge({
     // Readonly "অ্যাপ্রুভ": solid success fill + canvas text so it stays readable on a
     // success-tinted হাতে জমা card (green-on-green was invisible).
     return (
-      <div className="absolute top-2 right-2 z-10">
+      <div className="relative">
         <span
           aria-disabled="true"
           className="inline-flex cursor-default items-center rounded-md bg-success px-2.5 py-1 text-sm font-semibold text-[var(--canvas)]"
@@ -199,7 +200,7 @@ function CashInHandHandoverBadge({
   }
   if (onApproveHandover) {
     return (
-      <div className="absolute top-2 right-2 z-10">
+      <div className="relative">
         <button
           type="button"
           aria-expanded={open}
@@ -244,7 +245,7 @@ function CashInHandHandoverBadge({
     );
   }
   return (
-    <div className="absolute top-2 right-2 z-10">
+    <div className="relative">
       <span className="rounded-md border border-warning/50 bg-warning/20 px-2.5 py-1 text-sm font-semibold text-warning">
         {t("dsr.handover.pending")}
       </span>
@@ -257,12 +258,15 @@ export function SummaryCards({
   columns = 4,
   handover,
   onApproveHandover,
+  onViewPending,
   approvePending,
 }: {
   cards: Card[];
   columns?: 4 | 5;
   handover?: DashboardSummary["cashInHandHandover"];
   onApproveHandover?: () => void;
+  /** Opens the list of dates still waiting for approval (the eye icon). */
+  onViewPending?: () => void;
   approvePending?: boolean;
 }) {
   return (
@@ -296,11 +300,24 @@ export function SummaryCards({
                   }
                 />
                 {card.label === "dashboard.card.cashInHand" && handover ? (
-                  <CashInHandHandoverBadge
-                    handover={handover}
-                    {...(onApproveHandover ? { onApproveHandover } : {})}
-                    {...(approvePending !== undefined ? { approvePending } : {})}
-                  />
+                  <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5">
+                    {onViewPending && handover.status === "pending" ? (
+                      <button
+                        type="button"
+                        aria-label={t("dashboard.pending.view")}
+                        title={t("dashboard.pending.view")}
+                        onClick={onViewPending}
+                        className="inline-flex size-8 items-center justify-center rounded-md border border-border bg-surface text-text-muted shadow-card hover:border-border-strong hover:bg-surface-hover hover:text-text"
+                      >
+                        <Icon name="eye" className="size-4" />
+                      </button>
+                    ) : null}
+                    <CashInHandHandoverBadge
+                      handover={handover}
+                      {...(onApproveHandover ? { onApproveHandover } : {})}
+                      {...(approvePending !== undefined ? { approvePending } : {})}
+                    />
+                  </div>
                 ) : null}
               </div>,
             ],
@@ -314,11 +331,13 @@ export function SummaryGroups({
   d,
   singleDay,
   onApproveHandover,
+  onViewPending,
   approvePending,
 }: {
   d: DashboardSummary;
   singleDay: boolean;
   onApproveHandover?: () => void;
+  onViewPending?: () => void;
   approvePending?: boolean;
 }) {
   return (
@@ -328,6 +347,7 @@ export function SummaryGroups({
         columns={5}
         {...(d.cashInHandHandover ? { handover: d.cashInHandHandover } : {})}
         {...(onApproveHandover ? { onApproveHandover } : {})}
+        {...(onViewPending ? { onViewPending } : {})}
         {...(approvePending !== undefined ? { approvePending } : {})}
       />
       <SummaryCards cards={summaryCards(d, singleDay)} columns={5} />
@@ -592,6 +612,14 @@ function DashboardBody({ range }: { range: ReportRange }) {
   const managerLimited = loginRoleKind === "manager";
   const canApproveHandover =
     loginRoleKind === null && permissions.includes("sale.handover_approve");
+  const [pendingOpen, setPendingOpen] = useState(false);
+
+  /** Approves every pending হাতে জমা in [from, to] after a confirm. */
+  const approveWithConfirm = async (from: string, to: string, message: string) => {
+    const ok = await confirm({ message, confirmLabel: t("dsr.handover.approveRange") });
+    if (!ok) return;
+    await approveHandovers.mutateAsync({ from, to });
+  };
 
   if (summary.isPending || summary.isPlaceholderData) {
     return (
@@ -626,6 +654,7 @@ function DashboardBody({ range }: { range: ReportRange }) {
       />
     );
   }
+  const pendingDays = d.cashInHandHandover?.pendingDays ?? [];
   const quiet =
     d.postedSummaryCount === 0 && d.postedReceiptCount === 0 && !nonZero(d.oldDuesCollected);
 
@@ -649,18 +678,36 @@ function DashboardBody({ range }: { range: ReportRange }) {
         <SummaryGroups
           d={d}
           singleDay={range.from === range.to}
+          {...(pendingDays.length > 0 ? { onViewPending: () => setPendingOpen(true) } : {})}
           {...(canApproveHandover
             ? {
                 approvePending: approveHandovers.isPending,
                 onApproveHandover: () =>
-                  void (async () => {
-                    const ok = await confirm({
-                      message: t("dsr.handover.approveRangeConfirm"),
-                      confirmLabel: t("dsr.handover.approveRange"),
-                    });
-                    if (!ok) return;
-                    await approveHandovers.mutateAsync({ from: range.from, to: range.to });
-                  })(),
+                  void approveWithConfirm(
+                    range.from,
+                    range.to,
+                    t("dsr.handover.approveRangeConfirm"),
+                  ),
+              }
+            : {})}
+        />
+        <PendingHandoverDialog
+          open={pendingOpen && pendingDays.length > 0}
+          companyId={company.id}
+          days={pendingDays}
+          pendingAmount={d.cashInHandHandover?.pendingAmount ?? "0.00"}
+          approving={approveHandovers.isPending}
+          onClose={() => setPendingOpen(false)}
+          {...(canApproveHandover
+            ? {
+                onApproveDay: (date: string) =>
+                  void approveWithConfirm(date, date, t("dashboard.pending.approveDayConfirm")),
+                onApproveAll: () =>
+                  void approveWithConfirm(
+                    range.from,
+                    range.to,
+                    t("dsr.handover.approveRangeConfirm"),
+                  ),
               }
             : {})}
         />

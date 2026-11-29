@@ -2493,25 +2493,41 @@ export async function dashboardOf(
     }
     return new Set([...byDate].flatMap(([date, approved]) => (approved ? [date] : [])));
   })();
+  const cashOfDay = (s: (typeof summaryByDate)[number]["summary"]) =>
+    dashboardTotals({
+      issuedValue: s.issuedValue,
+      returnValue: s.returnValue,
+      damageSaleValue: s.damageSaleValue,
+      commission: s.commission,
+      expenses: s.expenses,
+      staffCost: s.staffCost,
+      marketDueCreated: s.marketDueCreated,
+      oldDuesCollected: s.oldDuesCollected,
+    }).cashInHand;
   const approvedCash = sumAmounts([
     "0",
     ...summaryByDate.flatMap(({ date, summary: s }) =>
-      approvedDates.has(date)
-        ? [
-            dashboardTotals({
-              issuedValue: s.issuedValue,
-              returnValue: s.returnValue,
-              damageSaleValue: s.damageSaleValue,
-              commission: s.commission,
-              expenses: s.expenses,
-              staffCost: s.staffCost,
-              marketDueCreated: s.marketDueCreated,
-              oldDuesCollected: s.oldDuesCollected,
-            }).cashInHand,
-          ]
-        : [],
+      approvedDates.has(date) ? [cashOfDay(s)] : [],
     ),
   ]);
+  // Days that can be approved in one click: a posted sheet is pending, or carries a saved হাতে জমা.
+  const approvableDates = new Set(
+    postedSheets
+      .filter(
+        (r) =>
+          r.handoverStatus === "pending" ||
+          (r.handoverStatus === "none" && r.cashHandedOver != null),
+      )
+      .map((r) => fromDbDate(r.date)),
+  );
+  const pendingDays = summaryByDate
+    .flatMap(({ date, summary: s }) => {
+      const amount = roundSettlement(toDecimal(cashOfDay(s)));
+      return approvedDates.has(date) || toDecimal(amount).isZero()
+        ? []
+        : [{ date, amount, approvable: approvableDates.has(date) }];
+    })
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   const cashInHandHandover = (() => {
     // Pending: explicit submit, or হাতে জমা amount saved on a posted sheet not yet approved.
     const awaiting = (r: (typeof handoverRows)[number]) =>
@@ -2610,6 +2626,7 @@ export async function dashboardOf(
             pendingAmount: roundSettlement(
               toDecimal(totals.cashInHand).sub(toDecimal(approvedCash)),
             ),
+            pendingDays,
           },
         }
       : {}),
