@@ -4,18 +4,25 @@ import {
   samePiecePrice,
   sumQuantities,
   toDecimal,
+  transferBatchDue,
   type BatchDueMove,
   type BatchDueParts,
 } from "@bsd/domain";
+import { recordAudit } from "./audit";
 import type { AppContext, Tx } from "./context";
-import { toDbDate } from "./dates";
+import { fromDbDate, toDbDate } from "./dates";
 import { invalid } from "./errors";
 import { plain, type DecimalLike } from "./numeric";
 
 /**
  * D68: product batches (order lots). An order line names the purchase and sale price per piece;
  * the product's latest batch with the same prices is reused, otherwise a new batch is created.
- * Receipts and DSR lines name a batch; a changed price there becomes the batch's from then on.
+ * Receipts and DSR lines name a batch.
+ *
+ * D152: a batch's prices never change in place. A rate edit (Super Admin, from গুদামের মজুদ,
+ * মাল গ্রহণ or দৈনিক বিক্রয় হিসাব) archives the batch and opens the next one at the new rate;
+ * at the end of that day the old batch's remaining stock and due move into it. Pieces sold
+ * before keep the rate their lines used.
  */
 
 type Db = AppContext["db"] | Tx;
@@ -27,6 +34,10 @@ export type BatchRow = {
   source: string;
   costPrice: string;
   salePrice: string;
+  /** D152: the day a rate change started this batch (null for order / opening batches). */
+  effectiveFrom: string | null;
+  /** D152: the day this batch's rate was changed (it is archived from then on). */
+  archivedOn: string | null;
 };
 
 const batchSelect = {
@@ -36,6 +47,8 @@ const batchSelect = {
   source: true,
   costPrice: true,
   salePrice: true,
+  effectiveFrom: true,
+  archivedOn: true,
 } as const;
 
 function toRow(b: {
@@ -45,8 +58,16 @@ function toRow(b: {
   source: string;
   costPrice: DecimalLike;
   salePrice: DecimalLike;
+  effectiveFrom: Date | null;
+  archivedOn: Date | null;
 }): BatchRow {
-  return { ...b, costPrice: plain(b.costPrice), salePrice: plain(b.salePrice) };
+  return {
+    ...b,
+    costPrice: plain(b.costPrice),
+    salePrice: plain(b.salePrice),
+    effectiveFrom: b.effectiveFrom ? fromDbDate(b.effectiveFrom) : null,
+    archivedOn: b.archivedOn ? fromDbDate(b.archivedOn) : null,
+  };
 }
 
 async function nextSeq(tx: Tx, productId: string): Promise<number> {
@@ -68,6 +89,7 @@ export async function orderBatch(
   owner: { tenantId: string; companyId: string },
   productId: string,
   prices: { costPrice: string | null; salePrice: string },
+  date?: string,
 ): Promise<BatchRow> {
   const latest = await tx.productBatch.findFirst({
     where: { productId },
@@ -75,8 +97,16 @@ export async function orderBatch(
     select: batchSelect,
   });
   const costPrice = prices.costPrice ?? (latest ? plain(latest.costPrice) : "0");
+  // D152: an archived batch or one a rate change starts after the order's date takes no order.
+  const open =
+    latest !== null &&
+    latest.archivedOn === null &&
+    (date === undefined ||
+      latest.effectiveFrom === null ||
+      fromDbDate(latest.effectiveFrom) <= date);
   if (
     latest &&
+    open &&
     samePiecePrice(plain(latest.costPrice), costPrice) &&
     samePiecePrice(plain(latest.salePrice), prices.salePrice)
   ) {
@@ -96,39 +126,168 @@ export async function orderBatch(
   );
 }
 
-/** A batch of the company's product, or a validation error at `path`. */
+/**
+ * A batch of the company's product, or a validation error at `path`. With `on`, the batch must
+ * be in use that day (D152): not after its rate was changed, not before a rate change started it.
+ */
 export async function batchOf(
   db: Db,
   companyId: string,
   productId: string,
   id: string,
   path: string,
+  on?: string,
 ): Promise<BatchRow> {
   const batch = await db.productBatch.findFirst({
     where: { id, companyId, productId },
     select: batchSelect,
   });
   if (!batch) throw invalid(path, "validation.daily.batchUnknown");
-  return toRow(batch);
+  const row = toRow(batch);
+  if (on !== undefined) ensureBatchInUse(row, on, path);
+  return row;
+}
+
+/** D152: a document dated `date` may name the batch. */
+export function ensureBatchInUse(batch: BatchRow, date: string, path: string): void {
+  if (batch.archivedOn !== null && date > batch.archivedOn) {
+    throw invalid(path, "validation.batch.archived");
+  }
+  if (batch.effectiveFrom !== null && date < batch.effectiveFrom) {
+    throw invalid(path, "validation.batch.notStarted");
+  }
+}
+
+/** D152: the batch that now holds an archived batch's goods (the end of its rate-change chain). */
+async function currentBatch(db: Db, batch: BatchRow): Promise<BatchRow> {
+  let current = batch;
+  for (let hops = 0; current.archivedOn !== null && hops < 1000; hops++) {
+    const next = await db.productBatch.findUnique({
+      where: { replacesBatchId: current.id },
+      select: batchSelect,
+    });
+    if (!next) break;
+    current = toRow(next);
+  }
+  return current;
 }
 
 /**
- * The prices a receipt or DSR line uses for its batch: entered ones win over the batch's, and a
- * changed price is stored on the batch for later use.
+ * D152: refuses a rate change on `date` while a later document (any stock entry or a draft or
+ * posted DSR line not reversed) names the batch: re-pricing from `date` would change it.
  */
-export async function useBatchPrices(
+async function ensureNoLaterUse(tx: Tx, batch: BatchRow, date: string, path: string) {
+  const after = { gt: toDbDate(date) };
+  const [entry, line] = await Promise.all([
+    tx.stockEntry.findFirst({
+      where: { batchId: batch.id, date: after, status: { not: "reversed" } },
+      select: { id: true },
+    }),
+    tx.dsrLine.findFirst({
+      where: { batchKey: batch.id, dsrDay: { date: after, status: { not: "reversed" } } },
+      select: { id: true },
+    }),
+  ]);
+  if (entry || line) throw invalid(path, "validation.batch.laterUse");
+}
+
+export type BatchRate = { costPrice: string; salePrice: string };
+
+/**
+ * D152: Super Admin changes a batch's rate from `date`. The batch is archived and the next batch
+ * of the product opens at the new rate; at the end of `date` the old batch's remaining stock and
+ * due move into it (month engine and `batchDueDetail`). The same rate returns the batch as it is.
+ */
+export async function changeBatchRate(
   tx: Tx,
+  ctx: AppContext,
+  batch: BatchRow,
+  rate: BatchRate,
+  date: string,
+  path: string,
+): Promise<BatchRow> {
+  if (!ctx.actor.isSuperAdmin) throw invalid(path, "validation.batch.rateSuperAdmin");
+  if (toDecimal(rate.costPrice).isNegative() || toDecimal(rate.salePrice).isNegative()) {
+    throw invalid(path, "validation.batch.negativeRate");
+  }
+  const row = await tx.productBatch.findUnique({
+    where: { id: batch.id },
+    select: { ...batchSelect, tenantId: true, companyId: true },
+  });
+  if (!row) throw invalid(path, "validation.daily.batchUnknown");
+  const current = toRow(row);
+  ensureBatchInUse(current, date, path);
+  if (current.archivedOn !== null) throw invalid(path, "validation.batch.archived");
+  if (
+    samePiecePrice(current.costPrice, rate.costPrice) &&
+    samePiecePrice(current.salePrice, rate.salePrice)
+  ) {
+    return current;
+  }
+  await ensureNoLaterUse(tx, current, date, path);
+  // Only one change wins when two arrive at once; the other sees the batch archived.
+  const archived = await tx.productBatch.updateMany({
+    where: { id: current.id, archivedOn: null },
+    data: { archivedOn: toDbDate(date), archivedAt: new Date() },
+  });
+  if (archived.count !== 1) throw invalid(path, "validation.batch.archived");
+  const created = toRow(
+    await tx.productBatch.create({
+      data: {
+        tenantId: row.tenantId,
+        companyId: row.companyId,
+        productId: current.productId,
+        seq: await nextSeq(tx, current.productId),
+        source: "rateChange",
+        costPrice: rate.costPrice,
+        salePrice: rate.salePrice,
+        replacesBatchId: current.id,
+        effectiveFrom: toDbDate(date),
+      },
+      select: batchSelect,
+    }),
+  );
+  await recordAudit(tx, ctx, {
+    companyId: row.companyId,
+    action: "batch.rateChange",
+    resourceType: "product_batch",
+    resourceId: current.id,
+    before: { seq: current.seq, costPrice: current.costPrice, salePrice: current.salePrice },
+    after: {
+      batchId: created.id,
+      seq: created.seq,
+      costPrice: created.costPrice,
+      salePrice: created.salePrice,
+      effectiveFrom: date,
+    },
+  });
+  return created;
+}
+
+/**
+ * D152: the batch and per-piece prices a receipt or DSR line uses. Prices not entered are the
+ * line's own earlier ones (`kept`, a re-saved line) or else the batch's. Prices equal to `kept` or
+ * to the batch's use the batch as it is; other prices change the batch's rate (Super Admin) and
+ * the line moves to the new batch. A line on a batch archived that same day follows its chain.
+ */
+export async function batchForPrices(
+  tx: Tx,
+  ctx: AppContext,
   batch: BatchRow,
   entered: { costPrice?: string | undefined; salePrice?: string | undefined },
-): Promise<{ costPrice: string; salePrice: string }> {
-  const costPrice = entered.costPrice ?? batch.costPrice;
-  const salePrice = entered.salePrice ?? batch.salePrice;
-  if (!samePiecePrice(costPrice, batch.costPrice) || !samePiecePrice(salePrice, batch.salePrice)) {
-    await tx.productBatch.update({ where: { id: batch.id }, data: { costPrice, salePrice } });
-    batch.costPrice = costPrice;
-    batch.salePrice = salePrice;
-  }
-  return { costPrice, salePrice };
+  date: string,
+  path: string,
+  kept?: BatchRate | null,
+): Promise<{ batch: BatchRow; costPrice: string; salePrice: string }> {
+  const costPrice = entered.costPrice ?? kept?.costPrice ?? batch.costPrice;
+  const salePrice = entered.salePrice ?? kept?.salePrice ?? batch.salePrice;
+  const same = (b: BatchRate) =>
+    samePiecePrice(costPrice, b.costPrice) && samePiecePrice(salePrice, b.salePrice);
+  if ((kept && same(kept)) || same(batch)) return { batch, costPrice, salePrice };
+  const current = await currentBatch(tx, batch);
+  if (same(current)) return { batch: current, costPrice, salePrice };
+  const next = await changeBatchRate(tx, ctx, current, { costPrice, salePrice }, date, path);
+  return { batch: next, costPrice, salePrice };
 }
 
 const AUTO_KEY = /^auto:([1-9]\d*)$/;
@@ -175,11 +334,13 @@ export function lastBatchLine<T extends SheetLine>(
 }
 
 /**
- * The batch columns of a DSR line: a stored batch (its prices, changed ones saved on it), an
- * automatic batch (`auto:<n>`, prices left to the engine unless entered) or none ('').
+ * The batch columns of a DSR line: a stored batch (its prices; changed ones change the batch's
+ * rate, D152), an automatic batch (`auto:<n>`, prices left to the engine unless entered) or none
+ * (''). `kept` is the same line's prices before this save.
  */
 export async function dsrLineBatch(
   tx: Tx,
+  ctx: AppContext,
   companyId: string,
   canSeeCost: boolean,
   line: {
@@ -189,6 +350,8 @@ export async function dsrLineBatch(
     salePrice?: string | undefined;
   },
   index: number,
+  date: string,
+  kept?: BatchRate | null,
 ): Promise<{
   batchKey: string;
   batchSeq: number | null;
@@ -213,12 +376,23 @@ export async function dsrLineBatch(
     line.productId,
     line.batchKey,
     `lines.${index}.batchKey`,
+    date,
   );
-  const prices = await useBatchPrices(tx, batch, {
-    costPrice: canSeeCost ? line.costPrice : undefined,
-    salePrice: line.salePrice,
-  });
-  return { batchKey: batch.id, batchSeq: batch.seq, ...prices };
+  const used = await batchForPrices(
+    tx,
+    ctx,
+    batch,
+    { costPrice: canSeeCost ? line.costPrice : undefined, salePrice: line.salePrice },
+    date,
+    `lines.${index}.salePrice`,
+    kept,
+  );
+  return {
+    batchKey: used.batch.id,
+    batchSeq: used.batch.seq,
+    costPrice: used.costPrice,
+    salePrice: used.salePrice,
+  };
 }
 
 /** Paid / free / total pieces still due from the company per batch (D118). */
@@ -229,7 +403,7 @@ export async function batchDueDetail(
   productIds?: readonly string[],
 ): Promise<Map<string, BatchDueParts>> {
   const product = productIds ? { productId: { in: [...productIds] } } : {};
-  const [entries, opening] = await Promise.all([
+  const [entries, opening, changes] = await Promise.all([
     db.stockEntry.findMany({
       where: {
         companyId,
@@ -244,6 +418,7 @@ export async function batchDueDetail(
       where: { companyId, source: "opening", ...product },
       select: { id: true, productId: true },
     }),
+    rateChanges(db, companyId, to),
   ]);
   const moves: BatchDueMove[] = [];
   if (opening.length) {
@@ -278,7 +453,98 @@ export async function batchDueDetail(
       });
     }
   }
-  return batchDueParts(moves);
+  // D152: what is still due on a batch whose rate changed is due on the batch that replaced it.
+  return transferBatchDue(
+    batchDueParts(moves),
+    changes.map((c) => ({ fromBatchId: c.fromKey, toBatchId: c.key })),
+  );
+}
+
+export type RateChangeRow = {
+  /** The new batch. */
+  key: string;
+  seq: number;
+  productId: string;
+  /** The archived batch it replaced. */
+  fromKey: string;
+  date: string;
+  costPrice: string;
+  salePrice: string;
+};
+
+/**
+ * D152: the company's batch rate changes in force by `to` (and from `from` when given), in the
+ * order they happened.
+ */
+export async function rateChanges(
+  db: Db,
+  companyId: string,
+  to: string,
+  from?: string,
+): Promise<RateChangeRow[]> {
+  const rows = await db.productBatch.findMany({
+    where: {
+      companyId,
+      replacesBatchId: { not: null },
+      effectiveFrom: { lte: toDbDate(to), ...(from ? { gte: toDbDate(from) } : {}) },
+    },
+    select: {
+      id: true,
+      seq: true,
+      productId: true,
+      replacesBatchId: true,
+      effectiveFrom: true,
+      costPrice: true,
+      salePrice: true,
+    },
+    orderBy: [{ effectiveFrom: "asc" }, { productId: "asc" }, { seq: "asc" }],
+  });
+  return rows.flatMap((r) =>
+    r.replacesBatchId && r.effectiveFrom
+      ? [
+          {
+            key: r.id,
+            seq: r.seq,
+            productId: r.productId,
+            fromKey: r.replacesBatchId,
+            date: fromDbDate(r.effectiveFrom),
+            costPrice: plain(r.costPrice),
+            salePrice: plain(r.salePrice),
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * D152: resolves a named batch key to the batch holding its goods at the end of each day: an
+ * archived batch hands over to its replacement from its archive day on (the stock guards compare
+ * end-of-day balances).
+ */
+export async function batchSuccessors(
+  db: Db,
+  companyId: string,
+): Promise<(key: string, date: string) => string> {
+  const rows = await db.productBatch.findMany({
+    where: { companyId, replacesBatchId: { not: null } },
+    select: { id: true, replacesBatchId: true, effectiveFrom: true },
+  });
+  const next = new Map(
+    rows.flatMap((r) =>
+      r.replacesBatchId && r.effectiveFrom
+        ? [[r.replacesBatchId, { key: r.id, from: fromDbDate(r.effectiveFrom) }] as const]
+        : [],
+    ),
+  );
+  return (key, date) => {
+    let current = key;
+    for (let hops = 0; hops < 1000; hops++) {
+      const step = next.get(current);
+      if (!step || step.from > date) break;
+      current = step.key;
+    }
+    return current;
+  };
 }
 
 /** Pieces still due from the company per batch (paid + free). */
@@ -430,9 +696,17 @@ export async function productLots(
   inStock: ReadonlySet<string>,
   canSeeCost: boolean,
 ): Promise<Map<string, ProductLot[]>> {
+  const dbDate = toDbDate(date);
   const [batches, due] = await Promise.all([
+    // D152: not a batch archived on or before `date`, nor one a later rate change starts.
     db.productBatch.findMany({
-      where: { companyId },
+      where: {
+        companyId,
+        AND: [
+          { OR: [{ archivedOn: null }, { archivedOn: { gt: dbDate } }] },
+          { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: dbDate } }] },
+        ],
+      },
       select: batchSelect,
       orderBy: [{ productId: "asc" }, { seq: "asc" }],
     }),
@@ -449,9 +723,7 @@ export async function productLots(
       undeliveredFree: "0",
     };
     const keep =
-      toDecimal(parts.undelivered).gt(0) ||
-      inStock.has(b.id) ||
-      latest.get(b.productId) === b.seq;
+      toDecimal(parts.undelivered).gt(0) || inStock.has(b.id) || latest.get(b.productId) === b.seq;
     if (!keep) continue;
     const list = out.get(b.productId) ?? [];
     list.push({

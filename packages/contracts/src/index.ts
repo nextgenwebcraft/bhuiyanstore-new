@@ -138,6 +138,19 @@ export {
   type StockTrackingProductList,
 } from "./stock-tracking";
 export {
+  batchHistoryRowSchema,
+  batchHistorySchema,
+  batchInactiveReasons,
+  batchRateChangeRequestSchema,
+  batchRateChangeResultSchema,
+  batchSources,
+  batchStatuses,
+  type BatchHistory,
+  type BatchHistoryRow,
+  type BatchRateChangeRequest,
+  type BatchRateChangeResult,
+} from "./batches";
+export {
   companyCheckBulkCreateRequestSchema,
   companyCheckCreateRowSchema,
   companyCheckHistoryItemSchema,

@@ -616,3 +616,135 @@ describe("D68: named batches", () => {
     expect([p.stock, p.stockValue, p.damageRecovery]).toEqual(["60", "640", "36"]);
   });
 });
+
+describe("D152: batch rate change", () => {
+  // Opening: named batches b1 (20 @ 10 / 15) and b2 (30 @ 11 / 16).
+  const opening: MonthOpening = {
+    products: {
+      A: {
+        stock: "50",
+        dueFromCompany: "0",
+        costPrice: "11",
+        salePrice: "16",
+        batches: [
+          { ...batch(1, "opening", "10", "15", "20"), key: "b1" },
+          { ...batch(2, "2026-10-20", "11", "16", "30"), key: "b2" },
+        ],
+      },
+    },
+  };
+  const b4 = { key: "b4", seq: 4 };
+
+  // Day 1: one SR already sold 5 from b2 at the old rate; the sheet that changed the rate sells 4
+  // from the new batch b4 at 12 / 18. At day end the rest of b2 moves into b4.
+  const out = run(opening, [
+    {
+      date: "2026-11-01",
+      products: {
+        A: { batchRateChanges: [{ ...b4, fromKey: "b2", costPrice: "12", salePrice: "18" }] },
+      },
+      dsrLines: [
+        {
+          staffId: "d1",
+          productId: "A",
+          issued: "5",
+          batch: { key: "b2", seq: 2, costPrice: "11", salePrice: "16" },
+        },
+        {
+          staffId: "d2",
+          productId: "A",
+          issued: "4",
+          batch: { ...b4, costPrice: "12", salePrice: "18" },
+        },
+      ],
+    },
+    // Day 2: a line on b4 without its own prices sells at the new rate.
+    {
+      date: "2026-11-02",
+      dsrLines: [{ staffId: "d1", productId: "A", issued: "3", batch: b4 }],
+    },
+  ]);
+
+  it("keeps the old rate for pieces sold before the change and moves the rest", () => {
+    const p = view(out, 0);
+    expect(out.days[0]?.persons.map((x) => x.allocations)).toEqual([
+      [{ key: "b2", seq: 2, quantity: "5", costPrice: "11", salePrice: "16" }],
+      [{ key: "b4", seq: 4, quantity: "4", costPrice: "12", salePrice: "18" }],
+    ]);
+    // 5 × 16 + 4 × 18; cost 5 × 11 + 4 × 12.
+    expect([p.sales, p.cost]).toEqual(["152", "103"]);
+    // b2 is gone; b4 holds 30 − 5 − 4 = 21 at the new rate: 20 × 10 + 21 × 12.
+    expect(p.batches.map((b) => [b.key, b.seq, b.costPrice, b.salePrice, b.quantity])).toEqual([
+      ["b1", 1, "10", "15", "20"],
+      ["b4", 4, "12", "18", "21"],
+    ]);
+    expect([p.stock, p.stockValue]).toEqual(["41", "452"]);
+  });
+
+  it("sells later pieces of the new batch at the new rate", () => {
+    const p = view(out, 1);
+    expect([p.sales, p.cost]).toEqual(["54", "36"]);
+    expect(out.closing.products.A?.batches?.map((b) => [b.key, b.quantity])).toEqual([
+      ["b1", "20"],
+      ["b4", "18"],
+    ]);
+  });
+
+  it("renames an untouched batch in place, keeping its FIFO position", () => {
+    const moved = run(opening, [
+      {
+        date: "2026-11-01",
+        products: {
+          A: {
+            batchRateChanges: [
+              { key: "b3", seq: 3, fromKey: "b1", costPrice: "9", salePrice: "14" },
+            ],
+          },
+        },
+      },
+      // An unbatched sale takes the oldest pieces first: now b3's at 14.
+      { date: "2026-11-02", dsrLines: [{ staffId: "d1", productId: "A", issued: "2" }] },
+    ]);
+    const day1 = view(moved, 0);
+    expect(day1.batches.map((b) => [b.key, b.startDate, b.costPrice, b.quantity])).toEqual([
+      ["b3", "2026-11-01", "9", "20"],
+      ["b2", "2026-10-20", "11", "30"],
+    ]);
+    // 20 × 9 + 30 × 11
+    expect(day1.stockValue).toBe("510");
+    expect([view(moved, 1).sales, view(moved, 1).cost]).toEqual(["28", "18"]);
+  });
+
+  it("opens the new batch empty when nothing is left of the old one", () => {
+    const empty = run(opening, [
+      {
+        date: "2026-11-01",
+        products: {
+          A: {
+            batchRateChanges: [
+              { key: "b5", seq: 5, fromKey: "gone", costPrice: "13", salePrice: "19" },
+            ],
+          },
+        },
+      },
+    ]);
+    expect(view(empty, 0).batches.map((b) => [b.key, b.costPrice, b.quantity])).toEqual([
+      ["b1", "10", "20"],
+      ["b2", "11", "30"],
+      ["b5", "13", "0"],
+    ]);
+  });
+
+  it("refuses a negative rate", () => {
+    expect(() =>
+      run(opening, [
+        {
+          date: "2026-11-01",
+          products: {
+            A: { batchRateChanges: [{ ...b4, fromKey: "b2", costPrice: "-1", salePrice: "18" }] },
+          },
+        },
+      ]),
+    ).toThrow(RangeError);
+  });
+});

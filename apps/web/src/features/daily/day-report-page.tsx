@@ -1,7 +1,7 @@
 "use client";
 
 import type { BatchRow, DayProductRow, DayView } from "@bsd/contracts";
-import { sumAmounts, toDecimal } from "@bsd/domain";
+import { sumAmounts, toDecimal, todayBusinessDate } from "@bsd/domain";
 import { formatBusinessDate, formatRate, t, type TranslationKey } from "@bsd/i18n";
 import { Fragment, useState } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -28,6 +28,8 @@ import {
   theadClass,
 } from "@/components/data-table";
 import { TableScroller } from "@/components/table-scroller";
+import { useSession } from "@/data/http/http-provider";
+import { BatchRateButton } from "@/features/inventory/batch-rate-dialog";
 
 type Column = {
   key: TranslationKey;
@@ -72,7 +74,18 @@ const BATCH_CELLS: Partial<
   "day.column.stockValue": (b) => money(b.value),
 };
 
-function BatchRows({ row, shown }: { row: DayProductRow; shown: Column[] }) {
+/** D152: Super Admin's রেট এডিট on today's godown (named batches only; the change is from today). */
+type RateEdit = { companyId: string } | null;
+
+function BatchRows({
+  row,
+  shown,
+  rateEdit,
+}: {
+  row: DayProductRow;
+  shown: Column[];
+  rateEdit: RateEdit;
+}) {
   return visibleBatches(row).map((b) => (
     <tr key={`${row.productId}-${b.key}`} className="border-t border-border/50 text-text-muted">
       <th scope="row" className={`${tdClass} ${stickyCell} pl-6 text-left text-xs font-normal`}>
@@ -83,6 +96,13 @@ function BatchRows({ row, shown }: { row: DayProductRow; shown: Column[] }) {
         <div>
           {b.startDate === "opening" ? t("batch.openingStart") : formatBusinessDate(b.startDate)}
         </div>
+        {rateEdit && !b.key.startsWith("auto:") ? (
+          <BatchRateButton
+            companyId={rateEdit.companyId}
+            batch={b}
+            piecesPerCarton={row.piecesPerCarton}
+          />
+        ) : null}
       </th>
       {shown.map((c) => (
         <td key={c.key} className={`${tdNum} text-xs whitespace-nowrap`}>
@@ -97,10 +117,12 @@ function ProductTable({
   view,
   columns,
   batches = false,
+  rateEdit = null,
 }: {
   view: DayView;
   columns: Column[];
   batches?: boolean;
+  rateEdit?: RateEdit;
 }) {
   const shown = visible(columns, view);
   if (view.products.length === 0) return <StatePanel title={t("product.empty")} />;
@@ -117,7 +139,7 @@ function ProductTable({
   return (
     <>
       <TableSummary label={t("table.summary")} items={summary} />
-      <ProductGrid view={view} shown={shown} batches={batches} />
+      <ProductGrid view={view} shown={shown} batches={batches} rateEdit={rateEdit} />
     </>
   );
 }
@@ -126,10 +148,12 @@ function ProductGrid({
   view,
   shown,
   batches,
+  rateEdit,
 }: {
   view: DayView;
   shown: Column[];
   batches: boolean;
+  rateEdit: RateEdit;
 }) {
   return (
     <TableScroller>
@@ -158,7 +182,7 @@ function ProductGrid({
                   </td>
                 ))}
               </tr>
-              {batches ? <BatchRows row={row} shown={shown} /> : null}
+              {batches ? <BatchRows row={row} shown={shown} rateEdit={rateEdit} /> : null}
             </Fragment>
           ))}
         </tbody>
@@ -243,6 +267,9 @@ export function UndeliveredPage() {
 
 export function StockPage() {
   const [batches, setBatches] = useState(true);
+  const session = useSession();
+  const { company } = useCurrentWorkspace();
+  const superAdmin = session?.me.isSuperAdmin === true;
   return (
     <DayPage path="inventory/stock" title="nav.inventory.stock" description="stock.description">
       {(view) => (
@@ -256,7 +283,14 @@ export function StockPage() {
             />
             {t("stock.batches.toggle")}
           </label>
-          <ProductTable view={view} columns={STOCK_COLUMNS} batches={batches} />
+          <ProductTable
+            view={view}
+            columns={STOCK_COLUMNS}
+            batches={batches}
+            rateEdit={
+              superAdmin && view.date === todayBusinessDate() ? { companyId: company.id } : null
+            }
+          />
         </div>
       )}
     </DayPage>

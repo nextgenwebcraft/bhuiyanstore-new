@@ -23,8 +23,10 @@ export {
   orderJoinsLatestBatch,
   pieceFromCarton,
   samePiecePrice,
+  transferBatchDue,
   type BatchDueMove,
   type BatchDueParts,
+  type BatchDueTransfer,
   type BatchMove,
   type OrderBatchCostInput,
 } from "./batch-lots";

@@ -93,7 +93,10 @@ function DayTable({
         </thead>
         <tbody>
           {days.map((day) => (
-            <tr key={`${day.date}-${day.isOpening ? "open" : "move"}`} className="border-t border-border">
+            <tr
+              key={`${day.date}-${day.isOpening ? "open" : "move"}`}
+              className="border-t border-border"
+            >
               <th scope="row" className={`${tdClass} text-left font-medium`}>
                 {formatShortDate(day.date)}
                 {day.isOpening ? (
@@ -157,7 +160,8 @@ function ProductDetail({
       </div>
     );
   }
-  if (detail.isError) return <QueryError error={detail.error} onRetry={() => void detail.refetch()} />;
+  if (detail.isError)
+    return <QueryError error={detail.error} onRetry={() => void detail.refetch()} />;
   if (!detail.data) return null;
 
   const data = detail.data;
@@ -185,7 +189,7 @@ function ProductDetail({
   );
 }
 
-function ProductCards({
+export function ProductCards({
   companyId,
   onSelect,
 }: {
@@ -243,7 +247,7 @@ function ProductCards({
                   <span className="text-xs text-text-muted">{product.sku}</span>
                   <span className="mt-auto text-sm text-text-muted">
                     {t("stockTracking.currentStock")}:{" "}
-                    <span className="font-medium tabular-nums text-text">
+                    <span className="font-medium text-text tabular-nums">
                       <CartonQty pieces={product.stock} piecesPerCarton={product.piecesPerCarton} />
                     </span>
                   </span>

@@ -59,6 +59,8 @@ import {
   staffStatementSchema,
   stockEntrySchema,
   stockTrackingProductDetailSchema,
+  batchHistorySchema,
+  batchRateChangeResultSchema,
   stockTrackingProductListSchema,
   userSchema,
   type Me,
@@ -311,6 +313,23 @@ export function createHttpService(onUnauthenticated: () => void): HttpDistributi
         options,
       );
     },
+    getBatchHistory: (companyId, productId, query, options) => {
+      const params = new URLSearchParams();
+      if (query?.page) params.set("page", String(query.page));
+      if (query?.pageSize) params.set("pageSize", String(query.pageSize));
+      const qs = params.toString();
+      return request(
+        batchHistorySchema,
+        `${company(companyId)}/batch-history/${id(productId)}${qs ? `?${qs}` : ""}`,
+        options,
+      );
+    },
+    changeBatchRate: (companyId, batchId, input) =>
+      request(
+        batchRateChangeResultSchema,
+        `${company(companyId)}/batches/${id(batchId)}/rate`,
+        write("POST", input),
+      ),
     listStockEntries: (companyId, date, options) =>
       request(
         z.array(stockEntrySchema),

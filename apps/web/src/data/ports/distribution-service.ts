@@ -103,6 +103,9 @@ import type {
   StockEntry,
   StockEntryPostRequest,
   StockTrackingProductDetail,
+  BatchHistory,
+  BatchRateChangeRequest,
+  BatchRateChangeResult,
   StockTrackingProductList,
   OrderPaymentCorrectRequest,
   User,
@@ -210,6 +213,19 @@ export interface DistributionService {
     query?: { page?: number; pageSize?: number },
     options?: RequestOptions,
   ): Promise<StockTrackingProductDetail>;
+  /** D152, requires `inventory.view`: every batch of a product, newest first. */
+  getBatchHistory(
+    companyId: string,
+    productId: string,
+    query?: { page?: number; pageSize?: number },
+    options?: RequestOptions,
+  ): Promise<BatchHistory>;
+  /** D152, Super Admin only: change a batch's rate from today (archives it, opens the next). */
+  changeBatchRate(
+    companyId: string,
+    batchId: string,
+    input: BatchRateChangeRequest,
+  ): Promise<BatchRateChangeResult>;
   /** Requires `purchase.view`: the date's godown entries, reversed ones included. */
   listStockEntries(
     companyId: string,

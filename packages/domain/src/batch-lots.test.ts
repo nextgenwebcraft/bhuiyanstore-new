@@ -5,6 +5,7 @@ import {
   orderBatchCostPrice,
   orderJoinsLatestBatch,
   pieceFromCarton,
+  transferBatchDue,
 } from "./batch-lots";
 
 describe("orderBatchCostPrice (D68)", () => {
@@ -101,7 +102,9 @@ describe("orderJoinsLatestBatch (D68)", () => {
 
   it("joins another free order with the same effective cost and sale", () => {
     const withFree = {
-      costPrice: must(orderBatchCostPrice({ paid: "72", free: "10", cartonRate: "420", piecesPerCarton: ppc })),
+      costPrice: must(
+        orderBatchCostPrice({ paid: "72", free: "10", cartonRate: "420", piecesPerCarton: ppc }),
+      ),
       salePrice: latest.salePrice,
     };
     expect(
@@ -123,9 +126,7 @@ function must(value: string | null): string {
 
 describe("batchDueParts (D118)", () => {
   it("splits paid and free due from orders", () => {
-    const due = batchDueParts([
-      { batchId: "b1", orderedPaid: "72", orderedFree: "10" },
-    ]);
+    const due = batchDueParts([{ batchId: "b1", orderedPaid: "72", orderedFree: "10" }]);
     expect(due.get("b1")).toEqual({
       undelivered: "82",
       undeliveredPaid: "72",
@@ -155,5 +156,41 @@ describe("batchDueParts (D118)", () => {
       undeliveredPaid: "0",
       undeliveredFree: "7",
     });
+  });
+});
+
+describe("transferBatchDue (D152)", () => {
+  const parts = batchDueParts([
+    { batchId: "b2", orderedPaid: "100", orderedFree: "10", receivedPaid: "40" },
+    // A receipt into the new batch the same day, before the move: −20 until the due arrives.
+    { batchId: "b4", receivedPaid: "20" },
+  ]);
+  const none = { undelivered: "0", undeliveredPaid: "0", undeliveredFree: "0" };
+
+  it("moves paid and free due to the new batch and clears the old one", () => {
+    const out = transferBatchDue(parts, [{ fromBatchId: "b2", toBatchId: "b4" }]);
+    expect(out.get("b2")).toEqual(none);
+    expect(out.get("b4")).toEqual({
+      undelivered: "50",
+      undeliveredPaid: "40",
+      undeliveredFree: "10",
+    });
+  });
+
+  it("follows a chain of changes to its last batch", () => {
+    const out = transferBatchDue(parts, [
+      { fromBatchId: "b2", toBatchId: "b4" },
+      { fromBatchId: "b4", toBatchId: "b5" },
+    ]);
+    expect(out.get("b4")).toEqual(none);
+    expect(out.get("b5")).toEqual({
+      undelivered: "50",
+      undeliveredPaid: "40",
+      undeliveredFree: "10",
+    });
+  });
+
+  it("leaves batches without a change alone", () => {
+    expect(transferBatchDue(parts, [])).toEqual(parts);
   });
 });

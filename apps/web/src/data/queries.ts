@@ -43,6 +43,7 @@ import type {
   ShopUpsertRequest,
   StockEntryPostRequest,
   OrderPaymentCorrectRequest,
+  BatchRateChangeRequest,
   UserCreateRequest,
   UserPasswordResetRequest,
   UserUpdateRequest,
@@ -318,6 +319,35 @@ export function useStockEntries(companyId: string, date: string, enabled = true)
     queryFn: ({ signal }) => service.listStockEntries(companyId, date, { signal }),
     enabled: enabled && companyId !== "" && date !== "",
   });
+}
+
+/** D152: every batch of a product, newest first. */
+export function useBatchHistory(
+  companyId: string,
+  productId: string,
+  page: number,
+  pageSize: number,
+  enabled = true,
+) {
+  const service = useService();
+  const actorId = useActorId();
+  return useQuery({
+    queryKey: queryKeys.batchHistory(actorId, companyId, productId, page, pageSize),
+    queryFn: ({ signal }) =>
+      service.getBatchHistory(companyId, productId, { page, pageSize }, { signal }),
+    enabled: enabled && companyId !== "" && productId !== "",
+  });
+}
+
+/** D152: Super Admin changes a batch's rate from today; the godown and ledger refresh. */
+export function useChangeBatchRate(companyId: string) {
+  const service = useService();
+  return usePostingMutation(
+    companyId,
+    "stock",
+    (input: { batchId: string; body: BatchRateChangeRequest }) =>
+      service.changeBatchRate(companyId, input.batchId, input.body),
+  );
 }
 
 export function usePostStockEntries(companyId: string) {

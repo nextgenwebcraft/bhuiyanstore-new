@@ -19,7 +19,8 @@ process.env.BETTER_AUTH_URL ??= "http://localhost:3000";
  * carton to sell at 30, plus 1 free carton: bill 240 × 480 / 24 = 4800; batch 2 purchase =
  * 4800 / 264 ≈ 18.181818 (effective cost with free), sale 30. 2026-08-03 they arrive. 2026-08-04
  * one DSR sheet takes 24 from batch 1 (cost 240, sales 288) and 14 from batch 2 at an edited sale
- * price of 25 (cost 14 × 18.181818, sales 350).
+ * price of 25 (cost 14 × 18.181818, sales 350): D152, the edit archives batch 2 and the line and
+ * the rest of batch 2 go to batch 3 at 18.181818 / 25.
  */
 
 const { db, schema } = testDatabase();
@@ -209,7 +210,7 @@ describe("D68: product batches from orders", () => {
     expect(day.stockValue).toBe("5039.999952");
   });
 
-  it("a DSR sheet takes each line from its batch; an edited price stays on the batch", async () => {
+  it("a DSR sheet takes each line from its batch; an edited price opens the next batch", async () => {
     const draft = await saveDsrDay(ctx, company, {
       date: "2026-08-04",
       staffId: mamun,
@@ -238,52 +239,75 @@ describe("D68: product batches from orders", () => {
     });
     expect(draft.lines.map((l) => [l.batchSeq, l.salePrice])).toEqual([
       [1, "12"],
-      [2, "25"],
+      [3, "25"],
     ]);
-    expect(await prices(batch.paid)).toEqual(["18.181818", "25"]);
+    // D152: batch 2 keeps its rate and is archived; batch 3 replaces it from that day.
+    expect(await prices(batch.paid)).toEqual(["18.181818", "30"]);
+    const next = await db.productBatch.findUniqueOrThrow({
+      where: { replacesBatchId: batch.paid },
+    });
+    expect([next.seq, next.source, next.costPrice.toString(), next.salePrice.toString()]).toEqual([
+      3,
+      "rateChange",
+      "18.181818",
+      "25",
+    ]);
+    const archived = await db.productBatch.findUniqueOrThrow({ where: { id: batch.paid } });
+    expect(archived.archivedOn?.toISOString().slice(0, 10)).toBe("2026-08-04");
     await postDsrDay(ctx, company, draft.id, { version: draft.version });
     const day = await row("2026-08-04");
     // Sales 24 × 12 + 14 × 25; cost 24 × 10 + 14 × 18.181818.
     expect([day.issued, day.sales, day.cost]).toEqual(["38", "638", "494.545452"]);
-    // The emptied opening batch drops out of the stock (D49).
-    expect(day.batches.map((b) => [b.seq, b.salePrice, b.quantity])).toEqual([[2, "25", "250"]]);
+    // The emptied opening batch drops out (D49); the rest of batch 2 is in batch 3 now.
+    expect(day.batches.map((b) => [b.seq, b.salePrice, b.quantity])).toEqual([[3, "25", "250"]]);
     expect(day.stockValue).toBe("4545.4545");
+    // The day before still shows batch 2 at its old rate.
+    expect((await row("2026-08-03")).batches.map((b) => [b.seq, b.salePrice])).toEqual([
+      [1, "12"],
+      [2, "30"],
+    ]);
   });
 
   it("the same prices reuse the latest batch, changed prices or free mix start a new one", async () => {
-    // Latest batch is still 18.181818 / 25; a paid-only order at carton 480 costs 20 → new batch.
+    // Latest batch is 3 at 18.181818 / 25; a paid-only order at carton 480 costs 20 → new batch.
     const paidOnly = must(
       (
         await postStockEntries(ctx, company, {
           date: "2026-08-05",
-          lines: [{ kind: "order", productId: alpha, pieces: "24", cartonRate: "480", salePrice: "25" }],
+          lines: [
+            { kind: "order", productId: alpha, pieces: "24", cartonRate: "480", salePrice: "25" },
+          ],
           prices: [],
         })
       ).at(-1),
     );
-    expect(paidOnly.batchSeq).toBe(3);
+    expect(paidOnly.batchSeq).toBe(4);
     expect(await prices(must(paidOnly.batchId))).toEqual(["20", "25"]);
-    // Same paid-only prices reuse batch 3.
+    // Same paid-only prices reuse batch 4.
     const same = must(
       (
         await postStockEntries(ctx, company, {
           date: "2026-08-05",
-          lines: [{ kind: "order", productId: alpha, pieces: "24", cartonRate: "480", salePrice: "25" }],
+          lines: [
+            { kind: "order", productId: alpha, pieces: "24", cartonRate: "480", salePrice: "25" },
+          ],
           prices: [],
         })
       ).at(-1),
     );
-    expect([same.batchId, same.batchSeq]).toEqual([paidOnly.batchId, 3]);
+    expect([same.batchId, same.batchSeq]).toEqual([paidOnly.batchId, 4]);
     const changed = must(
       (
         await postStockEntries(ctx, company, {
           date: "2026-08-05",
-          lines: [{ kind: "order", productId: alpha, pieces: "24", cartonRate: "480", salePrice: "32" }],
+          lines: [
+            { kind: "order", productId: alpha, pieces: "24", cartonRate: "480", salePrice: "32" },
+          ],
           prices: [],
         })
       ).at(-1),
     );
-    expect(changed.batchSeq).toBe(4);
+    expect(changed.batchSeq).toBe(5);
     expect(await prices(must(changed.batchId))).toEqual(["20", "32"]);
     // Free goods on the same carton/sale open another batch (effective cost differs).
     const withFree = must(
@@ -304,7 +328,7 @@ describe("D68: product batches from orders", () => {
         })
       ).at(-1),
     );
-    expect(withFree.batchSeq).toBe(5);
+    expect(withFree.batchSeq).toBe(6);
     expect(withFree.costPrice).toBe("13.333333");
     // A free-only order without a rate joins the latest batch at its purchase price.
     const freeOnly = must(
@@ -414,9 +438,7 @@ describe("D68: product batches from orders", () => {
 
     await postStockEntries(ctx, company, {
       date: "2026-08-07",
-      lines: [
-        { kind: "receipt", productId: alpha, pieces: "0", freePieces: "24", batchId: lotId },
-      ],
+      lines: [{ kind: "receipt", productId: alpha, pieces: "0", freePieces: "24", batchId: lotId }],
       prices: [],
     });
     const after = (await row("2026-08-07")).lots.find((l) => l.id === lotId);

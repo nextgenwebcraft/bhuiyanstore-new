@@ -219,6 +219,8 @@ export function createMockService(
     getDayView: demoReadOnly,
     listStockTrackingProducts: demoReadOnly,
     getStockTrackingProduct: demoReadOnly,
+    getBatchHistory: demoReadOnly,
+    changeBatchRate: demoReadOnly,
     listStockEntries: demoReadOnly,
     postStockEntries: demoReadOnly,
     reverseStockEntry: demoReadOnly,

@@ -57,9 +57,7 @@ export function orderJoinsLatestBatch(
   if (latest === undefined || latest.costPrice === null) return false;
   const cost = orderBatchCostPrice(line);
   if (cost === null) return samePiecePrice(latest.salePrice, line.salePrice);
-  return (
-    samePiecePrice(latest.costPrice, cost) && samePiecePrice(latest.salePrice, line.salePrice)
-  );
+  return samePiecePrice(latest.costPrice, cost) && samePiecePrice(latest.salePrice, line.salePrice);
 }
 
 export type BatchMove = {
@@ -98,6 +96,34 @@ export type BatchDueParts = {
   undeliveredPaid: string;
   undeliveredFree: string;
 };
+
+/** D152: a batch's rate changed; what is still due on `fromBatchId` is due on `toBatchId`. */
+export type BatchDueTransfer = { fromBatchId: string; toBatchId: string };
+
+/**
+ * D152: moves every piece still due on an archived batch (paid and free apart) to the batch that
+ * replaced it. `transfers` must be in the order the changes happened, so a chain (2 → 4 → 5) ends
+ * on its last batch. The old batch keeps no due.
+ */
+export function transferBatchDue(
+  parts: Map<string, BatchDueParts>,
+  transfers: readonly BatchDueTransfer[],
+): Map<string, BatchDueParts> {
+  const out = new Map(parts);
+  const zero: BatchDueParts = { undelivered: "0", undeliveredPaid: "0", undeliveredFree: "0" };
+  for (const t of transfers) {
+    const from = out.get(t.fromBatchId) ?? zero;
+    const to = out.get(t.toBatchId) ?? zero;
+    const add = (a: string, b: string) => toDecimal(a).add(toDecimal(b)).toString();
+    out.set(t.toBatchId, {
+      undelivered: add(to.undelivered, from.undelivered),
+      undeliveredPaid: add(to.undeliveredPaid, from.undeliveredPaid),
+      undeliveredFree: add(to.undeliveredFree, from.undeliveredFree),
+    });
+    if (out.has(t.fromBatchId)) out.set(t.fromBatchId, zero);
+  }
+  return out;
+}
 
 /** Paid and free pieces still due per batch (D118). */
 export function batchDueParts(moves: readonly BatchDueMove[]): Map<string, BatchDueParts> {

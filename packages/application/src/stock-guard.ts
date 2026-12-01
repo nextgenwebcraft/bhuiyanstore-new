@@ -2,6 +2,7 @@ import { toDecimal, todayBusinessDate } from "@bsd/domain";
 import type { CompanyAccess } from "./access";
 import type { Tx } from "./context";
 import { toDbDate } from "./dates";
+import { batchSuccessors } from "./batches";
 import { AppError, type StockShortage } from "./errors";
 import { rangeRun } from "./ledger";
 import { plain } from "./numeric";
@@ -27,9 +28,10 @@ export type StockCoverTouch = {
  * Net pieces a draft/post would take from each product and named batch (D34 / D136).
  * Negative nets (more return than issue) count as zero take.
  */
-export function draftStockTakes(
-  lines: readonly DraftStockTake[],
-): { byProduct: Map<string, string>; byBatch: Map<string, { productId: string; net: string }> } {
+export function draftStockTakes(lines: readonly DraftStockTake[]): {
+  byProduct: Map<string, string>;
+  byBatch: Map<string, { productId: string; net: string }>;
+} {
   const byProduct = new Map<string, ReturnType<typeof toDecimal>>();
   const byBatch = new Map<string, { productId: string; net: ReturnType<typeof toDecimal> }>();
   for (const line of lines) {
@@ -71,6 +73,10 @@ type LedgerDay = {
   }[];
 };
 
+/** D152: the batch holding a named batch's goods at the end of `date` (default: itself). */
+export type BatchResolver = (key: string, date: string) => string;
+const sameKey: BatchResolver = (key) => key;
+
 /**
  * Shortages if `takes` were applied on `from` and carried through each ledger day (draft is not in
  * the engine yet, so we subtract from posted balances).
@@ -78,6 +84,7 @@ type LedgerDay = {
 export function draftStockShortages(
   days: readonly LedgerDay[],
   lines: readonly DraftStockTake[],
+  resolve: BatchResolver = sameKey,
 ): StockShortage[] {
   const { byProduct, byBatch } = draftStockTakes(lines);
   if (byProduct.size === 0) return [];
@@ -90,7 +97,7 @@ export function draftStockShortages(
       let batchHit = false;
       for (const [key, batchTake] of byBatch) {
         if (batchTake.productId !== p.productId) continue;
-        const batchKey = key.slice(p.productId.length + 1);
+        const batchKey = resolve(key.slice(p.productId.length + 1), day.date);
         const batch = p.batches.find((b) => b.key === batchKey);
         const qty = toDecimal(batch?.quantity ?? "0");
         if (qty.sub(toDecimal(batchTake.net)).lt(0)) {
@@ -157,6 +164,7 @@ export async function ensureStockCovers(
   if (productOnly.size === 0 && namedBatches.size === 0) return;
   const run = await rangeRun(tx, access, from, todayBusinessDate());
   if (!run) return;
+  const resolve = await batchSuccessors(tx, access.company.id);
   const productIds = new Set<string>([
     ...productOnly,
     ...[...namedBatches.values()].map((b) => b.productId),
@@ -168,7 +176,8 @@ export async function ensureStockCovers(
       let batchHit = false;
       for (const [, touch] of namedBatches) {
         if (touch.productId !== p.productId) continue;
-        const batch = p.batches.find((b) => b.key === touch.batchKey);
+        const key = resolve(touch.batchKey, day.date);
+        const batch = p.batches.find((b) => b.key === key);
         if (batch && batch.quantity.startsWith("-")) {
           worst.set(p.productId, {
             productId: p.productId,
@@ -250,7 +259,8 @@ export async function ensureDraftSalesCover(
   if (byProduct.size === 0) return;
   const run = await rangeRun(tx, access, from, todayBusinessDate());
   if (!run) return;
-  const shortages = draftStockShortages(run.output.days, combined);
+  const resolve = await batchSuccessors(tx, access.company.id);
+  const shortages = draftStockShortages(run.output.days, combined, resolve);
   if (shortages.length === 0) return;
   await throwInsufficient(tx, shortages);
 }

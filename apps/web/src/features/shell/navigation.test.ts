@@ -95,6 +95,7 @@ describe("hubs", () => {
       "history/orders",
       "history/stock",
       "history/stock-tracking",
+      "history/batches",
       "history/damage",
       "history/shop-dues",
       "history/staff-cash",
