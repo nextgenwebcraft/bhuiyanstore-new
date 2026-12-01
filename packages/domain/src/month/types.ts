@@ -186,6 +186,11 @@ export type ProductDayInput = {
     unitCost: DecimalInput;
     ref?: string;
   }[];
+  /**
+   * D152: batch rate changes of the day, applied at the end of the day in this order: every piece
+   * left in `fromKey` moves into the new batch `key` at its prices (`fromKey` is archived).
+   */
+  batchRateChanges?: readonly (BatchPricing & { fromKey: string })[];
   /** A price present here changes it from this day on (carry-forward). */
   orderPrice?: DecimalInput;
   costPrice?: DecimalInput;

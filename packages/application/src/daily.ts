@@ -77,13 +77,13 @@ import { packOn } from "./products";
 const isZero = (amount: string) => toDecimal(amount).isZero();
 import { ensureDraftSalesCover, ensureStockCovers, type StockCoverTouch } from "./stock-guard";
 import {
+  batchForPrices,
   batchOf,
   dsrLineBatch,
   ensureBatchDue,
   ensureOrderReversible,
   orderBatch,
   productLots,
-  useBatchPrices,
 } from "./batches";
 import {
   assertCheckUsable,
@@ -340,6 +340,17 @@ export async function postStockEntries(
             ]
           : [],
       );
+      // D152: a receipt may not name a batch whose rate was changed before its date.
+      for (const r of receipts) {
+        await batchOf(
+          tx,
+          companyId,
+          r.productId,
+          r.batchId,
+          `lines.${r.index}.batchId`,
+          request.date,
+        );
+      }
       await ensureBatchDue(tx, companyId, request.date, receipts);
       await ensureDamageLots(tx, access, request.date, request.lines);
 
@@ -416,18 +427,23 @@ export async function postStockEntries(
           createdById: ctx.actor.userId,
         };
         if (line.kind === "receipt") {
-          const batch = await batchOf(
+          const named = await batchOf(
             tx,
             companyId,
             line.productId,
             line.batchId ?? "",
             `lines.${index}.batchId`,
+            request.date,
           );
-          // Only Super Admin may reprice a batch on receive; Manager posts qty against batch rates.
-          const prices = await useBatchPrices(
+          // Only Super Admin may change a batch's rate on receive (D125); D152: a changed rate
+          // archives the batch and the goods arrive in the new one. Manager posts at batch rates.
+          const { batch, costPrice, salePrice } = await batchForPrices(
             tx,
-            batch,
+            ctx,
+            named,
             ctx.actor.isSuperAdmin ? { costPrice: line.costPrice, salePrice: line.salePrice } : {},
+            request.date,
+            `lines.${index}.salePrice`,
           );
           const free =
             line.freePieces !== undefined && line.freePieces !== "0" ? line.freePieces : null;
@@ -436,7 +452,8 @@ export async function postStockEntries(
               ...base,
               batchId: batch.id,
               ...(free !== null ? { freePieces: free } : {}),
-              ...prices,
+              costPrice,
+              salePrice,
             },
           });
           continue;
@@ -448,6 +465,7 @@ export async function postStockEntries(
             line.productId,
             line.batchId ?? "",
             `lines.${index}.batchId`,
+            request.date,
           );
           await tx.stockEntry.create({
             data: {
@@ -485,7 +503,13 @@ export async function postStockEntries(
                 piecesPerCarton: String(piecesPerCarton),
               });
         if (line.pieces !== "0" && nominal !== null) orderPrices.set(line.productId, nominal);
-        const batch = await orderBatch(tx, owner, line.productId, { costPrice, salePrice });
+        const batch = await orderBatch(
+          tx,
+          owner,
+          line.productId,
+          { costPrice, salePrice },
+          request.date,
+        );
         const created = await tx.stockEntry.create({
           data: {
             ...base,
@@ -595,7 +619,7 @@ export async function approvePendingOrders(
       for (const row of rows) {
         const salePrice = row.salePrice === null ? "0" : plain(row.salePrice);
         const costPrice = row.costPrice === null ? null : plain(row.costPrice);
-        const batch = await orderBatch(tx, owner, row.productId, { costPrice, salePrice });
+        const batch = await orderBatch(tx, owner, row.productId, { costPrice, salePrice }, date);
         if (row.cartonRate !== null && plain(row.pieces) !== "0" && row.piecesPerCarton) {
           orderPrices.set(
             row.productId,
@@ -1026,6 +1050,19 @@ export async function saveDsrDayIn(
   });
   assertHandoverEditable(ctx, existingForLock?.handoverStatus);
   assertDsrSaveAllowed(access, request, existingForLock?.lines ?? []);
+  // D152: a re-saved line keeps its own prices unless new ones are entered (no rate change).
+  const keptPrices = new Map(
+    (existingForLock?.lines ?? []).flatMap((l) =>
+      l.costPrice !== null && l.salePrice !== null
+        ? [
+            [
+              lineStockKey(l),
+              { costPrice: plain(l.costPrice), salePrice: plain(l.salePrice) },
+            ] as const,
+          ]
+        : [],
+    ),
+  );
   // D79: the day sheet opens for everyone on এসআর হিসাব (supplier-employed), even when their
   // dated SR assignment has not started yet or has ended; a DSR/SR role on the date also
   // qualifies. A distributor who is neither stays refused.
@@ -1134,7 +1171,22 @@ export async function saveDsrDayIn(
       throw error;
     }
   }
+  const saved = new Set<string>();
   for (const { line, index } of lines) {
+    const batch = await dsrLineBatch(
+      tx,
+      ctx,
+      companyId,
+      seesCost(access),
+      line,
+      index,
+      request.date,
+      keptPrices.get(lineStockKey(line)),
+    );
+    // D152: a rate change moves the line to the new batch; still one line per DSR + batch.
+    const key = lineStockKey({ ...line, batchKey: batch.batchKey });
+    if (saved.has(key)) throw invalid(`lines.${index}`, "validation.daily.duplicateProduct");
+    saved.add(key);
     await tx.dsrLine.create({
       data: {
         dsrDayId: id,
@@ -1146,7 +1198,7 @@ export async function saveDsrDayIn(
         damaged: line.damaged,
         commission: line.commission,
         damageRate: line.damaged === "0" ? null : (line.damageRate ?? null),
-        ...(await dsrLineBatch(tx, companyId, seesCost(access), line, index)),
+        ...batch,
       },
     });
   }

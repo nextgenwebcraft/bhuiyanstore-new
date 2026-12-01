@@ -109,6 +109,20 @@ export const queryKeys = {
       page,
       pageSize,
     ] as const,
+  batchHistory: (
+    actorId: string,
+    companyId: string,
+    productId: string,
+    page: number,
+    pageSize: number,
+  ) =>
+    [
+      ...companyResource(actorId, companyId, resourceIds.ledger),
+      "batch-history",
+      productId,
+      page,
+      pageSize,
+    ] as const,
   stockEntries: (actorId: string, companyId: string, date: string) =>
     [...companyResource(actorId, companyId, resourceIds.stockEntry), date] as const,
   dsrDays: (actorId: string, companyId: string, date: string) =>

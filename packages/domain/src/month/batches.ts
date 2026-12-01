@@ -243,6 +243,40 @@ export function returnToOldest(
   return [entry];
 }
 
+/**
+ * D152: a batch's rate changed. At the end of the day every piece still in `from` (a deficit too)
+ * moves into the batch `to` at the new prices; `from` is gone from then on (archived). When `to`
+ * already holds pieces that day (a line or receipt that named it before the move) they merge;
+ * otherwise `from` is renamed in place so its FIFO position is kept. Pieces already sold keep the
+ * prices their lines and receipts used. Without a layer for `from` (nothing left), `to` opens at
+ * 0 pieces so it carries the new prices.
+ */
+export function rebatch(
+  batches: BatchLayer[],
+  from: string,
+  to: { key: string; seq: number },
+  prices: PriceFallback,
+  date: string,
+): void {
+  const source = batches.findIndex((b) => b.key === from);
+  const target = batches.find((b) => b.key === to.key);
+  if (source >= 0 && target) {
+    target.quantity = target.quantity.add((batches[source] as BatchLayer).quantity);
+    batches.splice(source, 1);
+  } else if (source >= 0) {
+    const layer = batches[source] as BatchLayer;
+    layer.key = to.key;
+    layer.seq = to.seq;
+    layer.startDate = date;
+  } else if (!target) {
+    batches.push({ key: to.key, seq: to.seq, startDate: date, ...prices, quantity: ZERO });
+  }
+  const layer = batches.find((b) => b.key === to.key) as BatchLayer;
+  layer.costPrice = prices.costPrice;
+  layer.salePrice = prices.salePrice;
+  prune(batches);
+}
+
 /** Re-prices the newest batch only (a price change on a day without a receipt). */
 export function repriceNewest(
   batches: BatchLayer[],

@@ -14,18 +14,18 @@ datasource db {
 // ---------------------------------------------------------------- organization
 
 model Tenant {
-  id                String            @id @default(cuid())
-  name              String
-  createdAt         DateTime          @default(now()) @map("created_at")
-  legalEntities     LegalEntity[]
-  companies         Company[]
-  users             User[]
-  roles             Role[]
-  staff             Staff[]
-  staffRoles        StaffRole[]
-  expenseCategories ExpenseCategory[]
-  shareholders      Shareholder[]
-  previousDues      PreviousDue[]
+  id                    String                 @id @default(cuid())
+  name                  String
+  createdAt             DateTime               @default(now()) @map("created_at")
+  legalEntities         LegalEntity[]
+  companies             Company[]
+  users                 User[]
+  roles                 Role[]
+  staff                 Staff[]
+  staffRoles            StaffRole[]
+  expenseCategories     ExpenseCategory[]
+  shareholders          Shareholder[]
+  previousDues          PreviousDue[]
   previousDueReductions PreviousDueReduction[]
 
   @@map("tenant")
@@ -105,21 +105,21 @@ model CompanyModule {
 // ---------------------------------------------------------------- identity (Better Auth tables + access)
 
 model User {
-  id                 String       @id
-  name               String
-  email              String       @unique
-  emailVerified      Boolean      @default(false) @map("email_verified")
-  image              String?
-  createdAt          DateTime     @default(now()) @map("created_at")
-  updatedAt          DateTime     @updatedAt @map("updated_at")
-  tenantId           String?      @map("tenant_id")
-  isSuperAdmin       Boolean      @default(false) @map("is_super_admin")
-  active             Boolean      @default(true)
-  tenant             Tenant?      @relation(fields: [tenantId], references: [id])
-  sessions           Session[]
-  accounts           Account[]
-  memberships        Membership[]
-  staff              Staff?
+  id            String       @id
+  name          String
+  email         String       @unique
+  emailVerified Boolean      @default(false) @map("email_verified")
+  image         String?
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+  tenantId      String?      @map("tenant_id")
+  isSuperAdmin  Boolean      @default(false) @map("is_super_admin")
+  active        Boolean      @default(true)
+  tenant        Tenant?      @relation(fields: [tenantId], references: [id])
+  sessions      Session[]
+  accounts      Account[]
+  memberships   Membership[]
+  staff         Staff?
 
   @@map("user")
 }
@@ -259,27 +259,27 @@ model IdempotencyRecord {
 // ---------------------------------------------------------------- catalog
 
 model Product {
-  id           String               @id @default(cuid())
-  tenantId     String               @map("tenant_id")
-  companyId    String               @map("company_id")
-  sku          String
-  name         String
-  aliases      String[]
-  baseUnit     String               @default("piece") @map("base_unit")
-  status       String               @default("active")
-  createdAt    DateTime             @default(now()) @map("created_at")
-  updatedAt    DateTime             @updatedAt @map("updated_at")
-  company      Company              @relation(fields: [companyId], references: [id])
-  packs        ProductPack[]
-  prices       PriceChange[]
-  openingStock OpeningStockLine[]
-  stockEntries StockEntry[]
-  dsrLines     DsrLine[]
-  damageLines  DamageCaseLine[]
-  fieldLines   FieldVisitLine[]
-  reportLines  FieldDayReportLine[]
-  batches      ProductBatch[]
-  moneyEntries MoneyEntry[]
+  id                  String               @id @default(cuid())
+  tenantId            String               @map("tenant_id")
+  companyId           String               @map("company_id")
+  sku                 String
+  name                String
+  aliases             String[]
+  baseUnit            String               @default("piece") @map("base_unit")
+  status              String               @default("active")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  company             Company              @relation(fields: [companyId], references: [id])
+  packs               ProductPack[]
+  prices              PriceChange[]
+  openingStock        OpeningStockLine[]
+  stockEntries        StockEntry[]
+  dsrLines            DsrLine[]
+  damageLines         DamageCaseLine[]
+  fieldLines          FieldVisitLine[]
+  reportLines         FieldDayReportLine[]
+  batches             ProductBatch[]
+  moneyEntries        MoneyEntry[]
   orderTargetProducts OrderTargetProduct[]
 
   @@unique([companyId, sku])
@@ -289,22 +289,22 @@ model Product {
 
 /// D111/D115: overall = taka amount; product = carton quantity (one or many products).
 model OrderTarget {
-  id               String              @id @default(cuid())
-  tenantId         String              @map("tenant_id")
-  companyId        String              @map("company_id")
-  kind             String
+  id              String               @id @default(cuid())
+  tenantId        String               @map("tenant_id")
+  companyId       String               @map("company_id")
+  kind            String
   /// Overall only (টাকা). Null for product-wise carton targets.
-  amount           Decimal?            @db.Decimal(20, 2)
+  amount          Decimal?             @db.Decimal(20, 2)
   /// Product-wise only (কার্টন). Null for overall amount targets.
-  quantityCartons  Decimal?            @map("quantity_cartons") @db.Decimal(20, 2)
-  startDate        DateTime            @map("start_date") @db.Date
-  endDate          DateTime            @map("end_date") @db.Date
-  showOnDashboard  Boolean             @default(false) @map("show_on_dashboard")
-  status           String              @default("active")
-  createdAt        DateTime            @default(now()) @map("created_at")
-  updatedAt        DateTime            @updatedAt @map("updated_at")
-  company          Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  products         OrderTargetProduct[]
+  quantityCartons Decimal?             @map("quantity_cartons") @db.Decimal(20, 2)
+  startDate       DateTime             @map("start_date") @db.Date
+  endDate         DateTime             @map("end_date") @db.Date
+  showOnDashboard Boolean              @default(false) @map("show_on_dashboard")
+  status          String               @default("active")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  company         Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  products        OrderTargetProduct[]
 
   @@index([companyId, status])
   @@index([companyId, showOnDashboard])
@@ -359,20 +359,29 @@ model PriceChange {
 /// product's `opening` lot. Receipts and DSR lines name it; editing its prices on a receipt or
 /// line changes them from then on, while posted lines keep their own copy.
 model ProductBatch {
-  id         String       @id @default(cuid())
-  tenantId   String       @map("tenant_id")
-  companyId  String       @map("company_id")
-  productId  String       @map("product_id")
+  id              String        @id @default(cuid())
+  tenantId        String        @map("tenant_id")
+  companyId       String        @map("company_id")
+  productId       String        @map("product_id")
   /// 1, 2, … per product, in creation order.
-  seq        Int
-  /// `order` or `opening`.
-  source     String       @default("order")
-  costPrice  Decimal      @map("cost_price") @db.Decimal(20, 6)
-  salePrice  Decimal      @map("sale_price") @db.Decimal(20, 6)
-  createdAt  DateTime     @default(now()) @map("created_at")
-  updatedAt  DateTime     @updatedAt @map("updated_at")
-  product    Product      @relation(fields: [productId], references: [id])
-  orderLines StockEntry[] @relation("StockEntryBatch")
+  seq             Int
+  /// `order`, `opening` or `rateChange` (D152).
+  source          String        @default("order")
+  costPrice       Decimal       @map("cost_price") @db.Decimal(20, 6)
+  salePrice       Decimal       @map("sale_price") @db.Decimal(20, 6)
+  /// D152 (`rateChange`): the archived batch whose remaining stock and due this batch took over,
+  /// at the end of `effectiveFrom`.
+  replacesBatchId String?       @unique @map("replaces_batch_id")
+  effectiveFrom   DateTime?     @map("effective_from") @db.Date
+  /// D152: set when the rate changed; the batch is inactive from then on (history only).
+  archivedOn      DateTime?     @map("archived_on") @db.Date
+  archivedAt      DateTime?     @map("archived_at")
+  replaces        ProductBatch? @relation("BatchRateChange", fields: [replacesBatchId], references: [id], onDelete: NoAction)
+  replacedBy      ProductBatch? @relation("BatchRateChange")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  product         Product       @relation(fields: [productId], references: [id])
+  orderLines      StockEntry[]  @relation("StockEntryBatch")
 
   @@unique([productId, seq])
   @@index([companyId])
@@ -594,45 +603,45 @@ model OpeningBalanceLine {
 
 /// Godown facts per product and date: order (Excel C), receipt (G) or damage (N), in pieces.
 model StockEntry {
-  id              String        @id @default(cuid())
-  tenantId        String        @map("tenant_id")
-  companyId       String        @map("company_id")
-  date            DateTime      @db.Date
+  id              String              @id @default(cuid())
+  tenantId        String              @map("tenant_id")
+  companyId       String              @map("company_id")
+  date            DateTime            @db.Date
   kind            String
-  productId       String        @map("product_id")
-  pieces          Decimal       @db.Decimal(20, 6)
+  productId       String              @map("product_id")
+  pieces          Decimal             @db.Decimal(20, 6)
   /// D57/D118: free pieces on order or receipt; carton rate and carton size on order only.
-  freePieces      Decimal?      @map("free_pieces") @db.Decimal(20, 6)
-  cartonRate      Decimal?      @map("carton_rate") @db.Decimal(20, 2)
-  piecesPerCarton Int?          @map("pieces_per_carton")
+  freePieces      Decimal?            @map("free_pieces") @db.Decimal(20, 6)
+  cartonRate      Decimal?            @map("carton_rate") @db.Decimal(20, 2)
+  piecesPerCarton Int?                @map("pieces_per_carton")
   /// D63 (kind damageDeposit only): taka per piece returned to the company as money.
-  unitPrice       Decimal?      @map("unit_price") @db.Decimal(20, 6)
+  unitPrice       Decimal?            @map("unit_price") @db.Decimal(20, 6)
   /// D63 (kind order only): balance parts that pay the bill first ('damage', 'incentive').
-  fundFrom        String[]      @default([]) @map("fund_from")
+  fundFrom        String[]            @default([]) @map("fund_from")
   /// D63 (kind order only): orders posted together.
-  orderGroup      String?       @map("order_group")
+  orderGroup      String?             @map("order_group")
   /// D129: when set, this order's bill charges the cheque (not companyPayable).
-  companyCheckId  String?       @map("company_check_id")
+  companyCheckId  String?             @map("company_check_id")
   /// D68: the batch of an order (its paid and free pieces) or of a receipt. A receipt keeps the
   /// per-piece prices it was received at.
-  batchId         String?       @map("batch_id")
-  costPrice       Decimal?      @map("cost_price") @db.Decimal(20, 6)
-  salePrice       Decimal?      @map("sale_price") @db.Decimal(20, 6)
-  supplierId      String?       @map("supplier_id")
-  reference       String        @default("")
+  batchId         String?             @map("batch_id")
+  costPrice       Decimal?            @map("cost_price") @db.Decimal(20, 6)
+  salePrice       Decimal?            @map("sale_price") @db.Decimal(20, 6)
+  supplierId      String?             @map("supplier_id")
+  reference       String              @default("")
   lot             String?
-  expiry          DateTime?     @db.Date
-  note            String        @default("")
-  status          String        @default("posted")
-  createdById     String        @map("created_by_id")
-  createdAt       DateTime      @default(now()) @map("created_at")
-  reversedById    String?       @map("reversed_by_id")
-  reversedAt      DateTime?     @map("reversed_at")
-  company         Company       @relation(fields: [companyId], references: [id])
-  product         Product       @relation(fields: [productId], references: [id])
-  supplier        Supplier?     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  batch           ProductBatch? @relation("StockEntryBatch", fields: [batchId], references: [id], onDelete: Restrict)
-  companyCheck    CompanyCheck? @relation(fields: [companyCheckId], references: [id], onDelete: Restrict)
+  expiry          DateTime?           @db.Date
+  note            String              @default("")
+  status          String              @default("posted")
+  createdById     String              @map("created_by_id")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  reversedById    String?             @map("reversed_by_id")
+  reversedAt      DateTime?           @map("reversed_at")
+  company         Company             @relation(fields: [companyId], references: [id])
+  product         Product             @relation(fields: [productId], references: [id])
+  supplier        Supplier?           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  batch           ProductBatch?       @relation("StockEntryBatch", fields: [batchId], references: [id], onDelete: Restrict)
+  companyCheck    CompanyCheck?       @relation(fields: [companyCheckId], references: [id], onDelete: Restrict)
   checkCharge     CompanyCheckCharge?
 
   @@index([companyId, date])
@@ -643,36 +652,36 @@ model StockEntry {
 
 /// One DSR's day (D03): one live sheet per company, DSR and date (partial unique index in SQL).
 model DsrDay {
-  id                 String       @id @default(cuid())
-  tenantId           String       @map("tenant_id")
-  companyId          String       @map("company_id")
-  staffId            String       @map("staff_id")
-  date               DateTime     @db.Date
-  status             String       @default("draft")
-  version            Int          @default(1)
-  marketDueNew       Decimal      @default(0) @map("market_due_new") @db.Decimal(20, 2)
-  marketDueCollected Decimal      @default(0) @map("market_due_collected") @db.Decimal(20, 2)
+  id                    String       @id @default(cuid())
+  tenantId              String       @map("tenant_id")
+  companyId             String       @map("company_id")
+  staffId               String       @map("staff_id")
+  date                  DateTime     @db.Date
+  status                String       @default("draft")
+  version               Int          @default(1)
+  marketDueNew          Decimal      @default(0) @map("market_due_new") @db.Decimal(20, 2)
+  marketDueCollected    Decimal      @default(0) @map("market_due_collected") @db.Decimal(20, 2)
   /// D39: cash the DSR handed over (compared with the expected cash, never posted).
-  cashHandedOver     Decimal?     @map("cash_handed_over") @db.Decimal(20, 2)
+  cashHandedOver        Decimal?     @map("cash_handed_over") @db.Decimal(20, 2)
   /// D112: none → pending (Manager submit) → approved (Super Admin).
-  handoverStatus     String       @default("none") @map("handover_status")
-  handoverSubmittedAt DateTime?   @map("handover_submitted_at")
-  handoverSubmittedById String?   @map("handover_submitted_by_id")
-  handoverApprovedAt DateTime?    @map("handover_approved_at")
-  handoverApprovedById String?    @map("handover_approved_by_id")
-  note               String       @default("")
-  createdById        String       @map("created_by_id")
-  createdAt          DateTime     @default(now()) @map("created_at")
-  updatedAt          DateTime     @updatedAt @map("updated_at")
-  postedById         String?      @map("posted_by_id")
-  postedAt           DateTime?    @map("posted_at")
-  reversedById       String?      @map("reversed_by_id")
-  reversedAt         DateTime?    @map("reversed_at")
-  company            Company      @relation(fields: [companyId], references: [id])
-  staff              Staff        @relation(fields: [staffId], references: [id])
-  lines              DsrLine[]
-  moneyEntries       MoneyEntry[]
-  damageCases        DamageCase[]
+  handoverStatus        String       @default("none") @map("handover_status")
+  handoverSubmittedAt   DateTime?    @map("handover_submitted_at")
+  handoverSubmittedById String?      @map("handover_submitted_by_id")
+  handoverApprovedAt    DateTime?    @map("handover_approved_at")
+  handoverApprovedById  String?      @map("handover_approved_by_id")
+  note                  String       @default("")
+  createdById           String       @map("created_by_id")
+  createdAt             DateTime     @default(now()) @map("created_at")
+  updatedAt             DateTime     @updatedAt @map("updated_at")
+  postedById            String?      @map("posted_by_id")
+  postedAt              DateTime?    @map("posted_at")
+  reversedById          String?      @map("reversed_by_id")
+  reversedAt            DateTime?    @map("reversed_at")
+  company               Company      @relation(fields: [companyId], references: [id])
+  staff                 Staff        @relation(fields: [staffId], references: [id])
+  lines                 DsrLine[]
+  moneyEntries          MoneyEntry[]
+  damageCases           DamageCase[]
 
   @@index([companyId, date])
   @@index([companyId, handoverStatus])
@@ -806,57 +815,58 @@ model FieldDayReportLine {
 
 /// A typed money entry (D27): the kind decides the direction (MONEY_KIND_EFFECTS); amount > 0.
 model MoneyEntry {
-  id                String           @id @default(cuid())
-  tenantId          String           @map("tenant_id")
-  companyId         String           @map("company_id")
-  date              DateTime         @db.Date
+  id                String               @id @default(cuid())
+  tenantId          String               @map("tenant_id")
+  companyId         String               @map("company_id")
+  date              DateTime             @db.Date
   kind              String
-  amount            Decimal          @db.Decimal(20, 2)
-  staffId           String?          @map("staff_id")
+  amount            Decimal              @db.Decimal(20, 2)
+  staffId           String?              @map("staff_id")
   /// D35: the shop of a market due entry.
-  shopId            String?          @map("shop_id")
-  expenseCategoryId String?          @map("expense_category_id")
+  shopId            String?              @map("shop_id")
+  expenseCategoryId String?              @map("expense_category_id")
   /// D105: the product a company incentive or rebate claim is tagged to, for the statement; no
   /// other kind sets it.
-  productId         String?          @map("product_id")
+  productId         String?              @map("product_id")
   /// D105: total pieces on a rebate claim entry (cartons converted + loose pieces); NULL for all
   /// other kinds.
-  pieces            Decimal?         @db.Decimal(20, 2)
+  pieces            Decimal?             @db.Decimal(20, 2)
   /// D105: taka per piece on a rebate claim; amount = pieces × unit_rate. NULL for other kinds.
-  unitRate          Decimal?         @map("unit_rate") @db.Decimal(20, 6)
+  unitRate          Decimal?             @map("unit_rate") @db.Decimal(20, 6)
   /// Named parts of a repayment, offset or salary recovery (NULL = advance → loan → shortage).
-  allocAdvance      Decimal?         @map("alloc_advance") @db.Decimal(20, 2)
-  allocLoan         Decimal?         @map("alloc_loan") @db.Decimal(20, 2)
-  allocShortage     Decimal?         @map("alloc_shortage") @db.Decimal(20, 2)
-  payrollRunId      String?          @map("payroll_run_id")
+  allocAdvance      Decimal?             @map("alloc_advance") @db.Decimal(20, 2)
+  allocLoan         Decimal?             @map("alloc_loan") @db.Decimal(20, 2)
+  allocShortage     Decimal?             @map("alloc_shortage") @db.Decimal(20, 2)
+  payrollRunId      String?              @map("payroll_run_id")
   /// D40: the posted DSR day that created this entry from field visits (reversed with it).
-  dsrDayId          String?          @map("dsr_day_id")
+  dsrDayId          String?              @map("dsr_day_id")
   /// The SR whose দৈনিক বিক্রয় হিসাব sheet the entry was entered on (shop due, staff/SR cash,
   /// operating cost). It scopes that sheet's cash check and reversal; NULL for entries made
   /// elsewhere (payroll, company money, field-owned rows).
-  sheetStaffId      String?          @map("sheet_staff_id")
+  sheetStaffId      String?              @map("sheet_staff_id")
   /// D42: SR loan/repayment type, `cash` or `commission`; NULL for every other kind.
-  srLoanType        String?          @map("sr_loan_type")
+  srLoanType        String?              @map("sr_loan_type")
   /// D52: the cash/bank account the money moves (NULL = the default account at read time).
-  cashAccountId     String?          @map("cash_account_id")
+  cashAccountId     String?              @map("cash_account_id")
   /// D52: the receiving account of a `cashTransfer`.
-  toCashAccountId   String?          @map("to_cash_account_id")
-  reference         String           @default("")
-  note              String           @default("")
-  status            String           @default("posted")
-  createdById       String           @map("created_by_id")
-  createdAt         DateTime         @default(now()) @map("created_at")
-  reversedById      String?          @map("reversed_by_id")
-  reversedAt        DateTime?        @map("reversed_at")
-  company           Company          @relation(fields: [companyId], references: [id])
-  staff             Staff?           @relation(fields: [staffId], references: [id], onDelete: Restrict)
-  shop              Shop?            @relation(fields: [shopId], references: [id], onDelete: Restrict)
-  expenseCategory   ExpenseCategory? @relation(fields: [expenseCategoryId], references: [id], onDelete: Restrict)
-  product           Product?         @relation(fields: [productId], references: [id], onDelete: Restrict)
-  payrollRun        PayrollRun?      @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
-  dsrDay            DsrDay?          @relation(fields: [dsrDayId], references: [id], onDelete: Restrict)
-  cashAccount       CashAccount?     @relation("MoneyEntryAccount", fields: [cashAccountId], references: [id], onDelete: Restrict)
-  toCashAccount     CashAccount?     @relation("MoneyEntryToAccount", fields: [toCashAccountId], references: [id], onDelete: Restrict)
+  toCashAccountId   String?              @map("to_cash_account_id")
+  reference         String               @default("")
+  note              String               @default("")
+  status            String               @default("posted")
+  createdById       String               @map("created_by_id")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  reversedById      String?              @map("reversed_by_id")
+  reversedAt        DateTime?            @map("reversed_at")
+  company           Company              @relation(fields: [companyId], references: [id])
+  staff             Staff?               @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  shop              Shop?                @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  expenseCategory   ExpenseCategory?     @relation(fields: [expenseCategoryId], references: [id], onDelete: Restrict)
+  product           Product?             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  payrollRun        PayrollRun?          @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
+  dsrDay            DsrDay?              @relation(fields: [dsrDayId], references: [id], onDelete: Restrict)
+  cashAccount       CashAccount?         @relation("MoneyEntryAccount", fields: [cashAccountId], references: [id], onDelete: Restrict)
+  toCashAccount     CashAccount?         @relation("MoneyEntryToAccount", fields: [toCashAccountId], references: [id], onDelete: Restrict)
+  checkPayment      CompanyCheckPayment?
 
   @@index([companyId, date])
   @@index([cashAccountId])
@@ -868,7 +878,6 @@ model MoneyEntry {
   @@index([sheetStaffId])
   @@index([productId])
   @@map("money_entry")
-  checkPayment CompanyCheckPayment?
 }
 
 /// D129: a registered cheque (bank + number only; amount comes from charged orders).

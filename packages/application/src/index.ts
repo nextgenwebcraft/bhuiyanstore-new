@@ -152,3 +152,4 @@ export {
   updateStaff,
   updateStaffAssignment,
 } from "./staff";
+export { changeBatchRateToday, getBatchHistory } from "./batch-history";

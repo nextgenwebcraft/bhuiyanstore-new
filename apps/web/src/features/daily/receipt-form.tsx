@@ -60,8 +60,7 @@ type Line = {
 };
 type PostLine = NonNullable<StockEntryPostRequest["lines"]>[number];
 type Draft =
-  | { error: string }
-  | { pieces: string; free: string; costAmount: string; line: PostLine };
+  { error: string } | { pieces: string; free: string; costAmount: string; line: PostLine };
 
 const whole = /^\d+$/;
 const unitPrice = /^\d+(\.\d{1,6})?$/;
@@ -153,9 +152,7 @@ export function ReceiptForm({
       const preferredId = key.includes("#due:") ? key.slice(key.indexOf("#due:") + 5) : undefined;
       const lot =
         lots.find((l) => l.id === own.batchId && !used.has(l.id)) ??
-        (preferredId
-          ? lots.find((l) => l.id === preferredId && !used.has(l.id))
-          : undefined) ??
+        (preferredId ? lots.find((l) => l.id === preferredId && !used.has(l.id)) : undefined) ??
         lots.find((l) => !used.has(l.id)) ??
         lots[0];
       if (!lot) return [];
@@ -312,11 +309,7 @@ export function ReceiptForm({
               <th scope="col" rowSpan={2} className={thClass}>
                 {t("godown.receipt.batch")}
               </th>
-              <th
-                scope="col"
-                colSpan={2}
-                className={`${thCenter} border-b border-l border-border`}
-              >
+              <th scope="col" colSpan={2} className={`${thCenter} border-b border-l border-border`}>
                 {t("godown.receipt.paidGroup")}
               </th>
               <th
@@ -375,13 +368,11 @@ export function ReceiptForm({
               const draft = drafts.get(line.key);
               const wrong = draft !== null && draft !== undefined && "error" in draft;
               const rows = lines.filter((l) => l.product.productId === product.productId);
-              const hiddenForProduct = [...hidden].filter((key) =>
-                key === product.productId || key.startsWith(`${product.productId}#`),
+              const hiddenForProduct = [...hidden].filter(
+                (key) => key === product.productId || key.startsWith(`${product.productId}#`),
               );
               const canAdd = line.first && hiddenForProduct.length > 0;
-              const takenIds = new Set(
-                rows.filter((l) => l.key !== line.key).map((l) => l.lot.id),
-              );
+              const takenIds = new Set(rows.filter((l) => l.key !== line.key).map((l) => l.lot.id));
               const freeOff = toDecimal(lot.undeliveredFree).lte(0);
               const costAmount =
                 draft && !("error" in draft) ? draft.costAmount : previewCost(line);
@@ -554,6 +545,7 @@ export function ReceiptForm({
       </TableScroller>
       <p className="text-xs text-text-muted">
         {t("godown.quantityHint")} {t("godown.receipt.freeHint")}
+        {canEditPrices ? ` ${t("batch.rate.sheetHint")}` : ""}
       </p>
       {error ? <StatePanel tone="error" title={error} /> : null}
       {done ? <StatePanel title={t("common.posted")} /> : null}

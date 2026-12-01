@@ -10,6 +10,7 @@ import {
   layerCost,
   receiveFree,
   receiveInto,
+  rebatch,
   receiveIntoBatch,
   repriceNewest,
   returnToOldest,
@@ -818,8 +819,8 @@ export function computeMonth(input: MonthInput): MonthOutput {
         }
         const layer = state.batches.find((b) => b.key === deposit.key);
         const prices = {
-          costPrice: layer?.costPrice ?? (state.prices.costPrice ?? ZERO),
-          salePrice: layer?.salePrice ?? (state.prices.salePrice ?? ZERO),
+          costPrice: layer?.costPrice ?? state.prices.costPrice ?? ZERO,
+          salePrice: layer?.salePrice ?? state.prices.salePrice ?? ZERO,
         };
         takeFromBatch(
           state.batches,
@@ -967,6 +968,22 @@ export function computeMonth(input: MonthInput): MonthOutput {
         .sub(rejected)
         .sub(replacementReceived)
         .sub(refundedPieces);
+      // D152: rate changes close the day: what is left of the old batch moves to the new one.
+      for (const change of p?.batchRateChanges ?? []) {
+        const prices = {
+          costPrice: toDecimal(change.costPrice),
+          salePrice: toDecimal(change.salePrice),
+        };
+        if (prices.costPrice.isNegative() || prices.salePrice.isNegative()) {
+          throw new RangeError(`invalid batch rate change: ${id}`);
+        }
+        rebatch(state.batches, change.fromKey, change, prices, day.date);
+        // The current prices follow the newest batch, as after a receipt.
+        if (state.batches[state.batches.length - 1]?.key === change.key) {
+          state.prices.costPrice = prices.costPrice;
+          state.prices.salePrice = prices.salePrice;
+        }
+      }
       const stock = totalQuantity(state.batches);
       if (stock.isNegative()) {
         warn({ code: "NEGATIVE_STOCK", productId: id, detail: str(stock) });

@@ -592,6 +592,9 @@ function EntryFormPanel({
           </>
         ) : null}
       </div>
+      {kind === "samari" && canEditPrices ? (
+        <p className="text-xs text-text-muted">{t("batch.rate.sheetHint")}</p>
+      ) : null}
       {details ? (
         <p className="text-sm text-info">
           {t("dsr.entry.itemDetails")}: {details}

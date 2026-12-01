@@ -26,7 +26,7 @@ import type { AppContext, Tx } from "./context";
 import { fromDbDate, toDbDate } from "./dates";
 import { plain } from "./numeric";
 import { packOn } from "./products";
-import { openingBatches } from "./batches";
+import { openingBatches, rateChanges } from "./batches";
 
 /**
  * Runs the month engine over posted documents (PLAN §4). Nothing here calculates: it only turns
@@ -190,7 +190,7 @@ async function rangeInput(
   opening: MonthOpening,
 ) {
   const range = { gte: toDbDate(from), lte: toDbDate(to) };
-  const [products, prices, stock, dsrDays, money, damage, cash] = await Promise.all([
+  const [products, prices, stock, dsrDays, money, damage, cash, changes] = await Promise.all([
     db.product.findMany({
       where: { companyId },
       include: { packs: true },
@@ -244,6 +244,7 @@ async function rangeInput(
       orderBy: { createdAt: "asc" },
     }),
     cashAccountOf(db, tenantId, companyId),
+    rateChanges(db, companyId, to, from),
   ]);
 
   // D49: prices strictly before `from` open the range (latest wins); a price effective on a day
@@ -407,6 +408,21 @@ async function rangeInput(
         { quantity, unitCost: event.unitCost ? plain(event.unitCost) : "0" },
       ];
     }
+  }
+
+  // D152: batch rate changes close their day (rest of the old batch → the new one).
+  for (const change of changes) {
+    const product = dayProduct(change.date, change.productId);
+    product.batchRateChanges = [
+      ...(product.batchRateChanges ?? []),
+      {
+        key: change.key,
+        seq: change.seq,
+        fromKey: change.fromKey,
+        costPrice: change.costPrice,
+        salePrice: change.salePrice,
+      },
+    ];
   }
 
   for (const entry of money) {
