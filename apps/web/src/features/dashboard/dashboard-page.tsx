@@ -149,12 +149,14 @@ export function chainCards(d: DashboardSummary): Card[] {
 }
 
 /**
- * Cards outside the cash chain. D133 মোট ড্যামেজ = held lots + deposits (`damageTotal`). মোট প্রফিট −
- * অপারেটিং − ডিএসআর খরচ = নিট প্রফিট (D69). Position cards: dues, goods, SR cost (D60, D67).
+ * Cards outside the cash chain. D133 মোট ড্যামেজ = held lots + deposits (`damageTotal`), then D153
+ * ড্যামেজ × (বিক্রয় − ক্রয় মূল্য) (shown only; it is already inside মোট প্রফিট, so no sign). মোট
+ * প্রফিট − অপারেটিং − ডিএসআর খরচ = নিট প্রফিট (D69). Position cards: dues, goods, SR cost (D60, D67).
  */
 export function summaryCards(d: DashboardSummary, singleDay: boolean): Card[] {
   return [
     { label: "dashboard.card.damage", value: d.damageTotal, tone: "warning" },
+    { label: "dashboard.card.damageMargin", value: d.damageMargin, tone: "warning" },
     { label: "dashboard.card.salesProfit", value: d.salesProfit, tone: "result" },
     { label: "dashboard.card.profitCost", value: d.profitCost, op: "minus", tone: "error" },
     { label: "dashboard.card.netProfit", value: d.netProfit, op: "equals", tone: "result" },

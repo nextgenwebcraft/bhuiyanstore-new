@@ -50,6 +50,8 @@ export type DaySummary = {
   staffCost: string;
   /** D69: the day's DSR-line profit (`salesProfit`). */
   salesProfit: string;
+  /** D153: ড্যামেজ × (বিক্রয় − ক্রয় মূল্য) of the day's DSR lines (`salesProfit` parts). */
+  damageMargin: string;
   byDsr: DsrDaySummary[];
 };
 
@@ -90,9 +92,7 @@ function profitLinesByDsr(day: DayResult): Map<StaffId, ProfitLine[]> {
       commission: p.commission,
       salePrice: batch?.salePrice ?? product?.salePrice ?? "0",
       costPrice: batch?.costPrice ?? product?.costPrice ?? "0",
-      ...(p.damageRate === null || p.damageRate === undefined
-        ? {}
-        : { damageRate: p.damageRate }),
+      ...(p.damageRate === null || p.damageRate === undefined ? {} : { damageRate: p.damageRate }),
     });
     byStaff.set(p.staffId, lines);
   }
@@ -145,7 +145,11 @@ export function summarizeDay(day: DayResult, input: DayInput): DaySummary {
     // D119: damage money at ড্যামেজ দর (else sale), same as the sheet cards.
     ...(() => {
       const parts = salesProfit(profitLinesOf(day));
-      return { damageSaleValue: parts.damageValue, salesProfit: parts.profit };
+      return {
+        damageSaleValue: parts.damageValue,
+        salesProfit: parts.profit,
+        damageMargin: parts.damageMargin,
+      };
     })(),
     costOfSold: roundSettlement(sum(day.products.map((p) => p.cost))),
     commission: roundSettlement(toDecimal(day.money.commission)),

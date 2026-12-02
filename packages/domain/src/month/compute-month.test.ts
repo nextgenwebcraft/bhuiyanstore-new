@@ -699,6 +699,8 @@ describe("D122: line staffId is the selling DSR", () => {
     // 36 × 20 and 12 × 20 at sale price.
     expect(summary.byDsr.find((r) => r.staffId === "dsr1")?.issuedValue).toBe("720.00");
     expect(summary.byDsr.find((r) => r.staffId === "dsr2")?.issuedValue).toBe("240.00");
+    // No damaged pieces → no ড্যামেজ × (বিক্রয় − ক্রয়) (D153).
+    expect(summary.damageMargin).toBe("0.00");
   });
 
   it("same DSR on two days (two SR sheets) sums when aggregating byDsr", () => {

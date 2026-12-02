@@ -63,6 +63,7 @@ const SUMMED_OPTIONAL = [
   "cashInHand",
   "salesProfit",
   "netProfit",
+  "damageMargin",
   "damageValue",
   "undeliveredValue",
   "grossProfit",

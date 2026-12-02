@@ -2690,6 +2690,7 @@ export async function dashboardOf(
       ? {
           grossProfit: total((s) => s.grossProfit),
           salesProfit,
+          damageMargin: total((s) => s.damageMargin),
           ...(seesFinance && totals.netProfit !== null ? { netProfit: totals.netProfit } : {}),
         }
       : {}),

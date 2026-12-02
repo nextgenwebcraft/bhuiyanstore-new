@@ -94,6 +94,31 @@ describe("dashboard cards (D107 / D133)", () => {
     expect(approved?.hint).toBeUndefined();
   });
 
+  it("shows the damage margin beside মোট ড্যামেজ, profit cards unchanged (D153)", () => {
+    const cards = summaryCards(
+      summary({
+        salesProfit: "45634.32",
+        profitCost: "3088.00",
+        netProfit: "42546.32",
+        damageMargin: "653.40",
+      }),
+      false,
+    );
+    const labels = cards.map((c) => c.label);
+    expect(labels.slice(0, 5)).toEqual([
+      "dashboard.card.damage",
+      "dashboard.card.damageMargin",
+      "dashboard.card.salesProfit",
+      "dashboard.card.profitCost",
+      "dashboard.card.netProfit",
+    ]);
+    expect(cards[1]).toMatchObject({ value: "653.40" });
+    expect(cards[1]?.op).toBeUndefined();
+    expect(cards[2]?.value).toBe("45634.32");
+    expect(cards[3]).toMatchObject({ value: "3088.00", op: "minus" });
+    expect(cards[4]).toMatchObject({ value: "42546.32", op: "equals" });
+  });
+
   it("মোট ড্যামেজ card shows all-kinds damageTotal outside the cash chain", () => {
     const d = summary({ damageTotal: "416.43", damageSaleValue: "0.00" });
     expect(summaryCards(d, true).find((c) => c.label === "dashboard.card.damage")).toMatchObject({
