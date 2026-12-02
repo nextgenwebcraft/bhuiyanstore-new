@@ -130,6 +130,11 @@ export const dashboardSummarySchema = z.object({
   salesProfit: decimalStringSchema.optional(),
   /** D69: salesProfit − অপারেটিং খরচ − ডিএসআর খরচ; requires `finance.view` too. */
   netProfit: decimalStringSchema.optional(),
+  /**
+   * D153: ড্যামেজ × (বিক্রয় − ক্রয় মূল্য) over the range's DSR lines (already inside salesProfit);
+   * requires `inventory.cost_view` and `report.profit_view`.
+   */
+  damageMargin: decimalStringSchema.optional(),
   /** Cost value of damaged pieces; requires `inventory.cost_view`. */
   damageValue: decimalStringSchema.optional(),
   /** Billed value of goods ordered and not received at the end (D48); requires `inventory.cost_view`. */

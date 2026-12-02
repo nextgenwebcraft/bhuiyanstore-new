@@ -935,6 +935,8 @@ export const bn = {
   "dashboard.card.handoverShort": "হাতে জমার শর্ট",
   "dashboard.card.totalCost": "মোট খরচ",
   "dashboard.card.profitCost": "অপারেটিং + ডিএসআর",
+  /** D153: Σ DSR-sheet ড্যামেজ × (বিক্রয় − ক্রয় মূল্য); shown only, already inside the profit. */
+  "dashboard.card.damageMargin": "ড্যামেজ × (বিক্রয় − ক্রয় মূল্য)",
   "dashboard.card.salesProfit": "মোট প্রফিট",
   /** দৈনিক বিক্রয় হিসাব card: সামারি − ফেরত − ড্যামেজ − কমিশন ± বাকি/আদায়, অগ্রিম/শর্ট, খরচ. */
   "dashboard.card.totalMoney": "মোট টাকা",
