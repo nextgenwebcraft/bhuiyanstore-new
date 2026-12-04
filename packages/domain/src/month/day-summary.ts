@@ -2,7 +2,7 @@ import { Decimal, toDecimal } from "../decimal";
 import { roundSettlement } from "../money";
 import { staffCost } from "./money-kinds";
 import { profitLinesOf, salesProfit, type ProfitLine } from "./sales-profit";
-import type { DayInput, DayResult, MoneyKind, StaffId } from "./types";
+import type { DayInput, DayResult, MoneyKind, PersonDayResult, StaffId } from "./types";
 
 export type DsrDaySummary = {
   staffId: StaffId;
@@ -42,8 +42,10 @@ export type DaySummary = {
   /** D67: purchase cost of the goods sold (delivered) that day. */
   costOfSold: string;
   commission: string;
-  /** Category expenses (operating cost). */
+  /** Category expenses (operating cost), the monthly ones (D155) included. */
   expenses: string;
+  /** D155: the part of `expenses` entered as মাসিক খরচ; not paid from the day's cash. */
+  monthlyExpenses: string;
   /** Σ staff shortage entries. */
   staffShortage: string;
   /** D67: money paid out for distributor staff that day, net of returns (`staffCost`). */
@@ -53,6 +55,19 @@ export type DaySummary = {
   /** D153: ড্যামেজ × (বিক্রয় − ক্রয় মূল্য) of the day's DSR lines (`salesProfit` parts). */
   damageMargin: string;
   byDsr: DsrDaySummary[];
+  /** D154: the day's DSR lines by the SR who owns each sheet (D122); sums to the byDsr chain. */
+  bySr: SrDaySummary[];
+};
+
+/** D154: D69's sales chain for the lines on one SR's sheets (whichever DSR sold them). */
+export type SrDaySummary = {
+  staffId: StaffId;
+  issuedValue: string;
+  returnValue: string;
+  damageSaleValue: string;
+  commission: string;
+  totalSales: string;
+  salesProfit: string;
 };
 
 const sum = (values: readonly string[]) =>
@@ -78,13 +93,20 @@ export function srCost(
   );
 }
 
-/** `profitLinesOf`, grouped by the DSR who sold each line (same prices, same source data). */
-function profitLinesByDsr(day: DayResult): Map<StaffId, ProfitLine[]> {
+/**
+ * `profitLinesOf`, grouped by the DSR who sold each line (same prices, same source data), or with
+ * `keyOf` by another person such as the sheet-owner SR (D154).
+ */
+function profitLinesByPerson(
+  day: DayResult,
+  keyOf: (p: PersonDayResult) => StaffId = (p) => p.staffId,
+): Map<StaffId, ProfitLine[]> {
   const byStaff = new Map<StaffId, ProfitLine[]>();
   for (const p of day.persons) {
     const product = day.products.find((x) => x.productId === p.productId);
     const batch = p.allocations[0];
-    const lines = byStaff.get(p.staffId) ?? [];
+    const key = keyOf(p);
+    const lines = byStaff.get(key) ?? [];
     lines.push({
       issued: p.issued,
       returned: p.returned,
@@ -94,9 +116,22 @@ function profitLinesByDsr(day: DayResult): Map<StaffId, ProfitLine[]> {
       costPrice: batch?.costPrice ?? product?.costPrice ?? "0",
       ...(p.damageRate === null || p.damageRate === undefined ? {} : { damageRate: p.damageRate }),
     });
-    byStaff.set(p.staffId, lines);
+    byStaff.set(key, lines);
   }
   return byStaff;
+}
+
+/** D69's sales-chain columns for one person's lines (dashboard per-DSR and per-SR tables). */
+function chainOf(lines: readonly ProfitLine[]) {
+  const parts = salesProfit(lines);
+  return {
+    issuedValue: parts.issuedValue,
+    returnValue: parts.returnValue,
+    damageSaleValue: parts.damageValue,
+    commission: parts.commission,
+    totalSales: roundSettlement(toDecimal(parts.issuedValue).sub(toDecimal(parts.returnValue))),
+    salesProfit: parts.profit,
+  };
 }
 
 /**
@@ -154,28 +189,24 @@ export function summarizeDay(day: DayResult, input: DayInput): DaySummary {
     costOfSold: roundSettlement(sum(day.products.map((p) => p.cost))),
     commission: roundSettlement(toDecimal(day.money.commission)),
     expenses: roundSettlement(toDecimal(day.money.expenses)),
+    monthlyExpenses: roundSettlement(ofKind("monthlyExpense")),
     staffShortage: roundSettlement(ofKind("staffShortage")),
     staffCost: roundSettlement(toDecimal(staffCost(input.money ?? []))),
     byDsr: (() => {
-      const dsrLines = profitLinesByDsr(day);
-      return [...dsr].map(([staffId, v]) => {
-        const parts = salesProfit(dsrLines.get(staffId) ?? []);
-        return {
-          staffId,
-          netSales: roundSettlement(v.sales),
-          salesCash: roundSettlement(v.sales.sub(v.dueNew)),
-          marketDueCreated: roundSettlement(v.dueNew),
-          oldDuesCollected: roundSettlement(v.collected),
-          issuedValue: parts.issuedValue,
-          returnValue: parts.returnValue,
-          damageSaleValue: parts.damageValue,
-          commission: parts.commission,
-          totalSales: roundSettlement(
-            toDecimal(parts.issuedValue).sub(toDecimal(parts.returnValue)),
-          ),
-          salesProfit: parts.profit,
-        };
-      });
+      const dsrLines = profitLinesByPerson(day);
+      return [...dsr].map(([staffId, v]) => ({
+        staffId,
+        netSales: roundSettlement(v.sales),
+        salesCash: roundSettlement(v.sales.sub(v.dueNew)),
+        marketDueCreated: roundSettlement(v.dueNew),
+        oldDuesCollected: roundSettlement(v.collected),
+        ...chainOf(dsrLines.get(staffId) ?? []),
+      }));
     })(),
+    // D154: the same lines by sheet-owner SR (legacy lines without one fall to their own DSR).
+    bySr: [...profitLinesByPerson(day, (p) => p.srId ?? p.staffId)].map(([staffId, lines]) => ({
+      staffId,
+      ...chainOf(lines),
+    })),
   };
 }

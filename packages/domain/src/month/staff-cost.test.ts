@@ -76,6 +76,7 @@ describe("staff cost (D67)", () => {
         damageSaleValue: "125",
         commission: "50",
         expenses: "400",
+        monthlyExpenses: "0",
         staffCost: "1000",
         marketDueCreated: "200",
         oldDuesCollected: "80",
@@ -89,6 +90,27 @@ describe("staff cost (D67)", () => {
       cashInHand: "555.00",
       netProfit: "-1150.00",
     });
+  });
+
+  it("counts মাসিক খরচ in cost and নিট প্রফিট but not in হাতে জমা (D155)", () => {
+    const base = {
+      issuedValue: "2500",
+      returnValue: "250",
+      damageSaleValue: "125",
+      commission: "50",
+      staffCost: "1000",
+      marketDueCreated: "200",
+      oldDuesCollected: "80",
+      salesProfit: "250",
+    };
+    const daily = dashboardTotals({ ...base, expenses: "400", monthlyExpenses: "0" });
+    // Same day plus 300 of godown rent entered on the monthly page.
+    const withRent = dashboardTotals({ ...base, expenses: "700", monthlyExpenses: "300" });
+    expect(withRent.totalCost).toBe("1750.00");
+    expect(withRent.profitCost).toBe("1700.00");
+    expect(withRent.netProfit).toBe("-1450.00");
+    expect(withRent.cashInHand).toBe(daily.cashInHand);
+    expect(withRent.totalSales).toBe(daily.totalSales);
   });
 
   it("sums held damage lots and deposits for the মোট ড্যামেজ card (D133)", () => {
@@ -118,6 +140,7 @@ describe("staff cost (D67)", () => {
         damageSaleValue: "0",
         commission: "0",
         expenses: "0",
+        monthlyExpenses: "0",
         staffCost: "0",
         marketDueCreated: "0",
         oldDuesCollected: "0",
@@ -130,6 +153,7 @@ describe("staff cost (D67)", () => {
       damageSaleValue: "250",
       commission: "0",
       expenses: "0",
+      monthlyExpenses: "0",
       staffCost: "0",
       marketDueCreated: "0",
       oldDuesCollected: "0",

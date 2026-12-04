@@ -517,6 +517,7 @@ function buildTables(
         "salesTotal",
         "returnValue",
       ];
+      const rows = productRows(output, names, fields);
       return [
         table(
           "salesByProduct",
@@ -529,8 +530,13 @@ function buildTables(
             col("salesTotal", "money"),
             col("returnValue", "money"),
           ],
-          productRows(output, names, fields),
-          { commissionTotal: m.totals.commissionTotal, salesTotal: m.totals.salesTotal },
+          rows,
+          {
+            commissionTotal: m.totals.commissionTotal,
+            salesTotal: m.totals.salesTotal,
+            // Pieces of different products do not add up; ফেরত টাকা does (the rows' sum).
+            returnValue: sumAmounts(["0", ...rows.flatMap((r) => r.cells.returnValue ?? [])]),
+          },
           seen,
         ),
         table(

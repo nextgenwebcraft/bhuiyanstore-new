@@ -356,6 +356,8 @@ async function rangeInput(
       (day.dsrLines as DsrLineInput[]).push({
         // D122: attribute sales/stock to the line's DSR (sheet owner stays the SR).
         staffId: line.dsrStaffId,
+        // D154: the sheet-owner SR, only for the dashboard's SR-wise table.
+        srId: sheet.staffId,
         productId: line.productId,
         issued: plain(line.issued),
         returned: plain(line.returned),

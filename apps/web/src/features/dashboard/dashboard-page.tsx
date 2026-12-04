@@ -7,8 +7,9 @@ import {
   type DsrDayRow,
   type ReportId,
   type ReportRange,
+  type SrDayRow,
 } from "@bsd/contracts";
-import { Decimal } from "@bsd/domain";
+import { Decimal, sumAmounts } from "@bsd/domain";
 import { t, type TranslationKey, formatBusinessDate, formatRate } from "@bsd/i18n";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -362,6 +363,30 @@ export function SummaryGroups({
  * মোট প্রফিট. One row per DSR. Follows the page's own period filter.
  */
 export function ByDsrTable({ rows }: { rows: DsrDayRow[] }) {
+  return (
+    <SalesChainTable
+      personLabel={t("staffCash.dsr")}
+      rows={rows.map((r) => ({ ...r, id: r.dsrId, name: r.dsrName }))}
+    />
+  );
+}
+
+/** D154: the same columns by sheet-owner SR (the lines entered on each SR's sheets, D122). */
+export function BySrTable({ rows }: { rows: SrDayRow[] }) {
+  return (
+    <SalesChainTable
+      personLabel={t("money.person.sr")}
+      rows={rows.map((r) => ({ ...r, id: r.srId, name: r.srName }))}
+    />
+  );
+}
+
+type SalesChainRow = Pick<
+  DsrDayRow,
+  "issuedValue" | "returnValue" | "damageSaleValue" | "commission" | "totalSales" | "salesProfit"
+> & { id: string; name: string };
+
+function SalesChainTable({ personLabel, rows }: { personLabel: string; rows: SalesChainRow[] }) {
   if (rows.length === 0) return null;
   const showProfit = rows.every((r) => r.salesProfit !== undefined);
   return (
@@ -370,7 +395,7 @@ export function ByDsrTable({ rows }: { rows: DsrDayRow[] }) {
         <thead className={theadClass}>
           <tr>
             <th scope="col" className={`${thClass} ${stickyHead}`}>
-              {t("staffCash.dsr")}
+              {personLabel}
             </th>
             <th scope="col" className={thNum}>
               {t("dashboard.card.issued")}
@@ -396,9 +421,9 @@ export function ByDsrTable({ rows }: { rows: DsrDayRow[] }) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.dsrId} className="border-t border-border">
+            <tr key={row.id} className="border-t border-border">
               <th scope="row" className={`${tdClass} ${stickyCell} text-left font-medium`}>
-                {row.dsrName}
+                {row.name}
               </th>
               <td className={tdNum}>{money(row.issuedValue)}</td>
               <td className={tdNum}>{money(row.returnValue)}</td>
@@ -411,10 +436,30 @@ export function ByDsrTable({ rows }: { rows: DsrDayRow[] }) {
             </tr>
           ))}
         </tbody>
+        <tfoot>
+          <tr className={totalRowClass}>
+            <th scope="row" className={`${tdClass} ${stickyCell} text-left`}>
+              {t("common.total")}
+            </th>
+            <td className={tdNum}>{money(columnTotal(rows, (r) => r.issuedValue))}</td>
+            <td className={tdNum}>{money(columnTotal(rows, (r) => r.returnValue))}</td>
+            <td className={tdNum}>{money(columnTotal(rows, (r) => r.totalSales))}</td>
+            <td className={tdNum}>{money(columnTotal(rows, (r) => r.damageSaleValue))}</td>
+            <td className={tdNum}>{money(columnTotal(rows, (r) => r.commission))}</td>
+            {showProfit ? (
+              <td className={tdNum}>{money(columnTotal(rows, (r) => r.salesProfit ?? "0"))}</td>
+            ) : null}
+          </tr>
+        </tfoot>
       </table>
     </TableScroller>
   );
 }
+
+/** Footer row of a dashboard table: the rows' sum per column (the table's own figures). */
+const totalRowClass = "border-t-2 border-border font-semibold";
+const columnTotal = <R,>(rows: readonly R[], pick: (row: R) => string) =>
+  sumAmounts(["0", ...rows.map(pick)]);
 
 /** Damaged pieces still held, one row per product and rate (D109). */
 export function DamageLotsTable({ rows }: { rows: DashboardSummary["damageLots"] }) {
@@ -451,6 +496,17 @@ export function DamageLotsTable({ rows }: { rows: DashboardSummary["damageLots"]
             </tr>
           ))}
         </tbody>
+        <tfoot>
+          <tr className={totalRowClass}>
+            <th scope="row" className={`${tdClass} ${stickyCell} text-left`}>
+              {t("common.total")}
+            </th>
+            {/* Rates and pieces of different products do not add up; only the taka does. */}
+            <td className={tdNum} />
+            <td className={tdNum} />
+            <td className={tdNum}>{money(columnTotal(rows, (r) => r.amount))}</td>
+          </tr>
+        </tfoot>
       </table>
     </TableScroller>
   );
@@ -717,6 +773,11 @@ function DashboardBody({ range }: { range: ReportRange }) {
       {d.byDsr.length > 0 ? (
         <Section title={t("dashboard.section.byDsr")}>
           <ByDsrTable rows={d.byDsr} />
+        </Section>
+      ) : null}
+      {d.bySr.length > 0 ? (
+        <Section title={t("dashboard.section.bySr")}>
+          <BySrTable rows={d.bySr} />
         </Section>
       ) : null}
       <Section title={t("dashboard.section.damageLots")}>

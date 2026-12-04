@@ -1,13 +1,16 @@
 import { bootstrapSuperAdmin, type Actor } from "@bsd/auth";
+import { toDecimal } from "@bsd/domain";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadCompanyAccess } from "./access";
 import { listRoles } from "./administration";
-import { cashAccounts, staffRoles } from "./configuration";
+import { cashAccounts, expenseCategories, staffRoles } from "./configuration";
 import { createCompany, listWorkspaces } from "./companies";
 import type { AppContext } from "./context";
 import {
   approveDsrHandover,
   correctMoneyEntry,
+  deleteMoneyEntry,
+  getDashboardSummary,
   postDsrDay,
   postMoneyEntry,
   saveDsrDay,
@@ -215,7 +218,9 @@ describe("D113: staff login credentials and company access", () => {
     await resetStaffLoginPassword(ctx, company, id.jamal, {
       password: "one-time-Password-9",
     });
-    const jamalAfterReset = must(await db.user.findFirst({ where: { email: "jamal@example.test" } }));
+    const jamalAfterReset = must(
+      await db.user.findFirst({ where: { email: "jamal@example.test" } }),
+    );
     expect(await db.session.count({ where: { userId: jamalAfterReset.id } })).toBe(0);
 
     const deactivated = await updateStaffLogin(ctx, company, id.jamal, {
@@ -305,7 +310,10 @@ describe("D112: DSR cannot post; Manager handover submit then Super Admin approv
         { productId: id.alpha, dsrStaffId: id.mamun, issued: "24", returned: "0", damaged: "0" },
       ],
     });
-    await expectCode(postDsrDay(dsrCtx, company, draft.id, { version: draft.version }), "FORBIDDEN");
+    await expectCode(
+      postDsrDay(dsrCtx, company, draft.id, { version: draft.version }),
+      "FORBIDDEN",
+    );
     const posted = await postDsrDay(managerCtx, company, draft.id, { version: draft.version });
     expect(posted.status).toBe("posted");
     expect(posted.handoverStatus).toBe("none");
@@ -446,5 +454,92 @@ describe("D114: daily money correct by role and handover", () => {
       staffId: id.mamun,
     });
     expect(adminCorrected.amount).toBe("90");
+  });
+});
+
+describe("D155: মাসিক খরচ", () => {
+  it("posts outside হাতে জমা, keeps categories apart, lowers net profit only", async () => {
+    // 2026-11-02 is হাতে জমা-locked (pending) by the D114 test above.
+    const moneyDay = "2026-11-02";
+    const mamunUser = must(await db.user.findFirst({ where: { email: "mamun@example.test" } }));
+    const jamalUser = must(await db.user.findFirst({ where: { email: "jamal@example.test" } }));
+    const dsrCtx = contextFor(db, {
+      userId: mamunUser.id,
+      tenantId: admin.tenantId,
+      isSuperAdmin: false,
+    });
+    const managerCtx = contextFor(db, {
+      userId: jamalUser.id,
+      tenantId: admin.tenantId,
+      isSuperAdmin: false,
+    });
+    const rent = await expenseCategories.create(ctx, {
+      name: "গোডাউন ভাড়া",
+      kind: "monthly",
+      active: true,
+    });
+    const office = await expenseCategories.create(ctx, {
+      name: "অফিস খরচ",
+      kind: "daily",
+      active: true,
+    });
+    expect(rent.kind).toBe("monthly");
+    const before = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
+
+    const monthly = { date: moneyDay, kind: "monthlyExpense", expenseCategoryId: rent.id } as const;
+    const entry = await postMoneyEntry(managerCtx, company, { ...monthly, amount: "300" });
+    expect(entry.kind).toBe("monthlyExpense");
+
+    await expectCode(postMoneyEntry(dsrCtx, company, { ...monthly, amount: "1" }), "FORBIDDEN");
+    await expectField(
+      postMoneyEntry(ctx, company, { ...monthly, amount: "1", expenseCategoryId: office.id }),
+      "expenseCategoryId",
+      "validation.money.categoryNotMonthly",
+    );
+    await expectField(
+      postMoneyEntry(ctx, company, {
+        date: moneyDay,
+        kind: "expense",
+        amount: "1",
+        expenseCategoryId: rent.id,
+      }),
+      "expenseCategoryId",
+      "validation.money.categoryMonthly",
+    );
+    await expectField(
+      postMoneyEntry(ctx, company, { ...monthly, amount: "1", sheetStaffId: id.mamun }),
+      "sheetStaffId",
+      "validation.money.monthlyNotOnSheet",
+    );
+
+    // Dashboard: operating cost and net profit move by 300; হাতে জমা does not.
+    const after = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
+    const diff = (a?: string, b?: string) =>
+      toDecimal(a ?? "0")
+        .sub(toDecimal(b ?? "0"))
+        .toFixed(2);
+    expect(diff(after.expenses, before.expenses)).toBe("300.00");
+    expect(diff(after.netProfit, before.netProfit)).toBe("-300.00");
+    expect(after.cashInHand).toBe(before.cashInHand);
+
+    // Manager corrects and deletes it on the locked date.
+    const corrected = await correctMoneyEntry(managerCtx, company, entry.id, {
+      ...monthly,
+      amount: "350",
+    });
+    expect(corrected.amount).toBe("350");
+    await expectField(
+      correctMoneyEntry(managerCtx, company, corrected.id, {
+        date: moneyDay,
+        kind: "expense",
+        amount: "350",
+        expenseCategoryId: office.id,
+      }),
+      "kind",
+      "validation.money.monthlyKindFixed",
+    );
+    await deleteMoneyEntry(managerCtx, company, corrected.id);
+    const gone = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
+    expect(gone.expenses).toBe(before.expenses);
   });
 });

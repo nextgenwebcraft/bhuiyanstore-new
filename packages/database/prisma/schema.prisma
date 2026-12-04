@@ -504,10 +504,13 @@ model StaffRole {
   @@map("staff_role")
 }
 
+/// D155: `kind` daily = দৈনিক বিক্রয় হিসাব operating cost (`expense`, lowers হাতে জমা);
+/// monthly = বেতন ও খরচ → মাসিক খরচ (`monthlyExpense`, profit only).
 model ExpenseCategory {
   id           String       @id @default(cuid())
   tenantId     String       @map("tenant_id")
   name         String
+  kind         String       @default("daily")
   active       Boolean      @default(true)
   createdAt    DateTime     @default(now()) @map("created_at")
   tenant       Tenant       @relation(fields: [tenantId], references: [id])

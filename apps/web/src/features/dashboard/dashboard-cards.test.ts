@@ -34,6 +34,7 @@ function summary(over: Partial<DashboardSummary> = {}): DashboardSummary {
     postedSummaryCount: 1,
     postedReceiptCount: 0,
     byDsr: [],
+    bySr: [],
     damageLots: [],
     ...over,
   };

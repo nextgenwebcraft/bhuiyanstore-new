@@ -216,6 +216,11 @@ export type PriceSplitInput = { quantity: DecimalInput; unitPrice: DecimalInput 
 
 export type DsrLineInput = {
   staffId: StaffId;
+  /**
+   * D154: the SR who owns the sheet this line was entered on (D122). Only copied to the result for
+   * the dashboard's SR-wise table; no figure reads it. Absent = the line's own DSR.
+   */
+  srId?: StaffId;
   productId: ProductId;
   /** Samari: pieces issued (cartons × carton size + loose pieces, converted before input). */
   issued?: DecimalInput;
@@ -264,7 +269,9 @@ export type MoneyKind =
   | "cashTransfer"
   | "rebateClaim"
   /** D129: cash out to repay a company cheque due; does not touch companyPayable. */
-  | "companyCheckPayment";
+  | "companyCheckPayment"
+  /** D155: monthly operating cost (godown/garage rent, electricity): profit only, no cash. */
+  | "monthlyExpense";
 
 /** The owed buckets in recovery/allocation order: advance, then loan, then shortage. */
 export const owedBuckets = ["advance", "loan", "shortage"] as const;
@@ -408,6 +415,8 @@ export type LineAllocationResult = {
 
 export type PersonDayResult = {
   staffId: StaffId;
+  /** D154: the line's sheet-owner SR, copied from the input; absent when the input had none. */
+  srId?: StaffId;
   productId: ProductId;
   issued: string;
   returned: string;

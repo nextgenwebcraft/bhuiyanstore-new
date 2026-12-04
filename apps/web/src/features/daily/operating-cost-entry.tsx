@@ -129,7 +129,12 @@ export function OperatingCostEntry({
             >
               <option value="">—</option>
               {(categories.data ?? [])
-                .filter((c) => c.active)
+                // D155: monthly categories go on বেতন ও খরচ → মাসিক খরচ; an old row being
+                // corrected keeps its own category in the list.
+                .filter(
+                  (c) =>
+                    (c.active && c.kind === "daily") || c.id === editing?.expenseCategoryId,
+                )
                 .map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}

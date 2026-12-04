@@ -111,7 +111,11 @@ describe("hubs", () => {
       "finance/company-account",
       "finance/company-checks",
     ]);
-    expect(paths("ledgers")).toEqual(["finance/cash-book", "dsr/salary-recovery"]);
+    expect(paths("ledgers")).toEqual([
+      "finance/cash-book",
+      "finance/monthly-expenses",
+      "dsr/salary-recovery",
+    ]);
   });
 
   it("has no entry for the removed statement, receivable, payable and opening screens (D73)", () => {
@@ -232,6 +236,9 @@ describe("hubs", () => {
     expect(managerPaths).toContain("purchases/receipts");
     expect(managerPaths).not.toContain("finance/company-account");
     expect(managerPaths).not.toContain("dsr/salary-recovery");
+    // D155: the one বেতন ও খরচ screen a Manager opens.
+    expect(managerPaths).toContain("finance/monthly-expenses");
+    expect(managerPaths).not.toContain("finance/cash-book");
     expect(managerPaths).not.toContain("history/orders");
     expect(managerPaths).not.toContain("masters/products");
 

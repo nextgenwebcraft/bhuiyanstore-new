@@ -108,6 +108,8 @@ export const navigation: readonly NavSection[] = [
     items: [
       item("finance/company-account", "nav.finance.companyAccount", "finance.view"),
       item("finance/cash-book", "nav.finance.cashBook", "finance.view"),
+      // D155: entering needs payment.post too (the page hides its form without it).
+      item("finance/monthly-expenses", "nav.finance.monthlyExpenses", "finance.view"),
       item("finance/supplier-deposits", "finance.supplierDeposit", "finance.view"),
       item("finance/company-checks", "nav.finance.companyChecks", "finance.view"),
     ],
@@ -200,6 +202,7 @@ const hubDefinitions: readonly Omit<Hub, "shortcut">[] = [
     icon: "reports",
     tabs: [
       { path: "finance/cash-book" },
+      { path: "finance/monthly-expenses" },
       { path: "dsr/salary-recovery", labelKey: "nav.flow.payroll" },
     ],
   },
@@ -323,6 +326,14 @@ export function hubOfPath(path: string, master = false): Hub | undefined {
 /** Hubs a Manager must not see (owner 2026-11-08; amends D112 UI). */
 const MANAGER_HIDDEN_HUBS: ReadonlySet<HubId> = new Set(["money", "ledgers", "history", "setup"]);
 
+/** D155 (owner 2026-12-04): screens a Manager opens inside those hubs (only these tabs show). */
+const MANAGER_HIDDEN_HUB_EXCEPTIONS: ReadonlySet<string> = new Set(["finance/monthly-expenses"]);
+
+const managerHides = (workspace: CompanyWorkspace, hub: Hub, path: string) =>
+  workspace.loginRoleKind === "manager" &&
+  MANAGER_HIDDEN_HUBS.has(hub.id) &&
+  !MANAGER_HIDDEN_HUB_EXCEPTIONS.has(path);
+
 /**
  * D112: DSR only opens the dashboard and দৈনিক বিক্রয় হিসাব (sheet money/dues live on that
  * page). Other hubs/paths are forbidden even by URL.
@@ -341,7 +352,6 @@ const TSM_ALLOWED_PATHS: ReadonlySet<string> = new Set([
 /** The hubs with at least one screen this person may open in this company, tabs cut down too. */
 export function visibleHubs(workspace: CompanyWorkspace): VisibleHub[] {
   return hubsFor(workspace.company.isMaster).flatMap((hub): VisibleHub[] => {
-    if (workspace.loginRoleKind === "manager" && MANAGER_HIDDEN_HUBS.has(hub.id)) return [];
     if (workspace.loginRoleKind === "dsr" && hub.id !== "dashboard" && hub.id !== "sales") {
       return [];
     }
@@ -349,6 +359,7 @@ export function visibleHubs(workspace: CompanyWorkspace): VisibleHub[] {
       return [];
     }
     const tabs = hub.tabs.flatMap((tab): VisibleTab[] => {
+      if (managerHides(workspace, hub, tab.path)) return [];
       if (workspace.loginRoleKind === "dsr" && !DSR_ALLOWED_PATHS.has(tab.path)) return [];
       if (workspace.loginRoleKind === "tsm" && !TSM_ALLOWED_PATHS.has(tab.path)) return [];
       const found = findNavEntry(tab.path);
@@ -392,9 +403,7 @@ export function navAccess(
 ): NavAccess {
   const hub = hubOfPath(navItem.path, workspace.company.isMaster);
   if (!hub) return "forbidden";
-  if (workspace.loginRoleKind === "manager" && MANAGER_HIDDEN_HUBS.has(hub.id)) {
-    return "forbidden";
-  }
+  if (managerHides(workspace, hub, navItem.path)) return "forbidden";
   if (workspace.loginRoleKind === "dsr" && !DSR_ALLOWED_PATHS.has(navItem.path)) {
     return "forbidden";
   }

@@ -1384,6 +1384,19 @@ async function assertDateHandoverEditable(
   if (locked) throw invalid("handoverStatus", "validation.daily.handoverLocked");
 }
 
+/**
+ * D155: মাসিক খরচ is not paid from the day's sales cash, so the date's হাতে জমা (D114) does not
+ * lock it; only a closed month does (postingGuard).
+ */
+function handoverBound(kind: MoneyEntryKind): boolean {
+  return kind !== "monthlyExpense";
+}
+
+/** D155: Super Admin and Manager enter মাসিক খরচ; a DSR login never does. */
+function assertMonthlyExpenseActor(access: CompanyAccess, kind: MoneyEntryKind) {
+  if (kind === "monthlyExpense" && access.loginRoleKind === "dsr") throw new AppError("FORBIDDEN");
+}
+
 /** D112: DSR may not change issued/summary qty; only return/damage/commission (and related money). */
 function assertDsrSaveAllowed(
   access: CompanyAccess,
@@ -1692,6 +1705,8 @@ const CATEGORY_KINDS = new Set<MoneyEntryKind>(moneyCategoryKinds);
 const PRODUCT_KINDS = new Set<MoneyEntryKind>(moneyProductKinds);
 const ALLOCATION_KINDS = new Set<MoneyEntryKind>(moneyAllocationKinds);
 const MARKET_KINDS = new Set<MoneyEntryKind>(["marketDueNew", "marketDueCollected"]);
+/** D123 shop due rows and D155 মাসিক খরচ may be deleted outright. */
+const DELETABLE_KINDS = new Set<MoneyEntryKind>([...MARKET_KINDS, "monthlyExpense"]);
 const SR_LOAN_TYPE_KINDS = new Set<MoneyEntryKind>(srLoanTypeKinds);
 
 const moneyInclude = {
@@ -1819,6 +1834,10 @@ function parseMoneyPostRequest(input: unknown): MoneyPostParsed {
     // companyCheckPayment is posted only via postCompanyCheckPayment (D129).
     throw invalid("kind", "validation.daily.kindRetired");
   }
+  // D155: মাসিক খরচ is entered on its own page, never on an SR's daily sheet.
+  if (request.kind === "monthlyExpense" && request.sheetStaffId) {
+    throw invalid("sheetStaffId", "validation.money.monthlyNotOnSheet");
+  }
   const effect = MONEY_KIND_EFFECTS[request.kind];
   const person = MONEY_PERSON[request.kind];
   if (effect.requiresStaff && !request.staffId) {
@@ -1895,6 +1914,14 @@ async function insertMoneyEntry(
       },
     });
     if (!category) throw invalid("expenseCategoryId", "validation.daily.unknownCategory");
+    // D155: a monthly category goes only on মাসিক খরচ, a daily one only on the daily sheet. An
+    // old daily-sheet row of a now-monthly category may still be corrected as it was.
+    if (request.kind === "monthlyExpense" && category.kind !== "monthly") {
+      throw invalid("expenseCategoryId", "validation.money.categoryNotMonthly");
+    }
+    if (request.kind === "expense" && category.kind === "monthly" && auditAction === "money.post") {
+      throw invalid("expenseCategoryId", "validation.money.categoryMonthly");
+    }
   }
   if (request.productId) {
     const product = await tx.product.findFirst({
@@ -2000,6 +2027,7 @@ export async function postMoneyEntry(
   const access = await requirePermission(ctx, companyId, moneyKindPermission[request.kind], {
     write: true,
   });
+  assertMonthlyExpenseActor(access, request.kind);
 
   try {
     return await runIdempotent(
@@ -2010,7 +2038,9 @@ export async function postMoneyEntry(
         await postingGuard(tx, companyId, request.date, {
           beforeCutoff: request.kind === "rebateClaim",
         });
-        await assertDateHandoverEditable(tx, ctx, companyId, request.date);
+        if (handoverBound(request.kind)) {
+          await assertDateHandoverEditable(tx, ctx, companyId, request.date);
+        }
         return insertMoneyEntry(tx, ctx, access, companyId, request, "money.post");
       },
     );
@@ -2052,8 +2082,14 @@ export async function correctMoneyEntry(
         assertMoneyEntryReversible(row);
         const date = fromDbDate(row.date);
         if (request.date !== date) throw invalid("date", "validation.money.correctDateFixed");
+        // D155: a মাসিক খরচ row stays one, and a daily row does not become one.
+        if ((row.kind === "monthlyExpense") !== (request.kind === "monthlyExpense")) {
+          throw invalid("kind", "validation.money.monthlyKindFixed");
+        }
         await postingGuard(tx, companyId, date, { beforeCutoff: row.kind === "rebateClaim" });
-        await assertDateHandoverEditable(tx, ctx, companyId, date);
+        if (handoverBound(request.kind)) {
+          await assertDateHandoverEditable(tx, ctx, companyId, date);
+        }
         const reversed = await tx.moneyEntry.updateMany({
           where: { id: entryId, status: "posted" },
           data: { status: "reversed", reversedAt: new Date(), reversedById: ctx.actor.userId },
@@ -2084,7 +2120,7 @@ export async function reverseMoneyEntry(
   entryId: string,
   requestKey?: string,
 ): Promise<MoneyEntry> {
-  await requirePermission(ctx, companyId, "payment.reverse", { write: true });
+  const access = await requirePermission(ctx, companyId, "payment.reverse", { write: true });
   return runIdempotent(
     ctx,
     { scope: companyId, action: "money.reverse", requestKey },
@@ -2093,9 +2129,12 @@ export async function reverseMoneyEntry(
       const row = await tx.moneyEntry.findFirst({ where: { id: entryId, companyId } });
       if (!row) throw invalid("", "validation.daily.notFound");
       assertMoneyEntryReversible(row);
+      assertMonthlyExpenseActor(access, row.kind as MoneyEntryKind);
       const date = fromDbDate(row.date);
       await postingGuard(tx, companyId, date);
-      await assertDateHandoverEditable(tx, ctx, companyId, date);
+      if (handoverBound(row.kind as MoneyEntryKind)) {
+        await assertDateHandoverEditable(tx, ctx, companyId, date);
+      }
       const updated = await tx.moneyEntry.updateMany({
         where: { id: entryId, status: "posted" },
         data: { status: "reversed", reversedAt: new Date(), reversedById: ctx.actor.userId },
@@ -2120,6 +2159,7 @@ export async function reverseMoneyEntry(
  * D123: permanently delete a দোকানের বাকি / আদায় row. Posted rows drop out of the ledger (same
  * hishab effect as reverse). Super Admin always; Manager until হাতে জমা; DSR never. Needs the
  * kind's post permission, not `payment.reverse`.
+ * D155: মাসিক খরচ rows too (Super Admin and Manager until the month closes).
  */
 export async function deleteMoneyEntry(
   ctx: AppContext,
@@ -2132,7 +2172,7 @@ export async function deleteMoneyEntry(
     select: { kind: true },
   });
   if (!existing) throw invalid("", "validation.daily.notFound");
-  if (!MARKET_KINDS.has(existing.kind as MoneyEntryKind)) {
+  if (!DELETABLE_KINDS.has(existing.kind as MoneyEntryKind)) {
     throw invalid("kind", "validation.money.shopDueDeleteOnly");
   }
   const access = await requirePermission(
@@ -2150,14 +2190,16 @@ export async function deleteMoneyEntry(
     async (tx) => {
       const row = await tx.moneyEntry.findFirst({ where: { id: entryId, companyId } });
       if (!row) throw invalid("", "validation.daily.notFound");
-      if (!MARKET_KINDS.has(row.kind as MoneyEntryKind)) {
+      if (!DELETABLE_KINDS.has(row.kind as MoneyEntryKind)) {
         throw invalid("kind", "validation.money.shopDueDeleteOnly");
       }
       if (row.payrollRunId) throw invalid("", "validation.money.payrollOwned");
       if (row.dsrDayId) throw invalid("", "validation.money.fieldOwned");
       const date = fromDbDate(row.date);
       await postingGuard(tx, companyId, date);
-      await assertDateHandoverEditable(tx, ctx, companyId, date);
+      if (handoverBound(row.kind as MoneyEntryKind)) {
+        await assertDateHandoverEditable(tx, ctx, companyId, date);
+      }
       await recordAudit(tx, ctx, {
         companyId,
         action: "money.delete",
@@ -2465,6 +2507,7 @@ export async function getDashboardDaily(
         damageSaleValue: summary.damageSaleValue,
         commission: summary.commission,
         expenses: summary.expenses,
+        monthlyExpenses: summary.monthlyExpenses,
         staffCost: summary.staffCost,
         marketDueCreated: summary.marketDueCreated,
         oldDuesCollected: summary.oldDuesCollected,
@@ -2552,6 +2595,7 @@ export async function dashboardOf(
       damageSaleValue: s.damageSaleValue,
       commission: s.commission,
       expenses: s.expenses,
+      monthlyExpenses: s.monthlyExpenses,
       staffCost: s.staffCost,
       marketDueCreated: s.marketDueCreated,
       oldDuesCollected: s.oldDuesCollected,
@@ -2624,6 +2668,22 @@ export async function dashboardOf(
       ...(canSeeProfit ? { salesProfit: sum((r) => r.salesProfit) } : {}),
     };
   });
+  // D154: the same chain by sheet-owner SR, summed over the range like byDsr.
+  const srIds = [...new Set(summaries.flatMap((s) => s.bySr.map((r) => r.staffId)))];
+  const bySr = srIds.map((staffId) => {
+    const rows = summaries.flatMap((s) => s.bySr.filter((r) => r.staffId === staffId));
+    const sum = (pick: (r: (typeof rows)[number]) => string) => sumAmounts(rows.map(pick));
+    return {
+      srId: staffId,
+      srName: staffName.get(staffId) ?? "",
+      issuedValue: sum((r) => r.issuedValue),
+      returnValue: sum((r) => r.returnValue),
+      damageSaleValue: sum((r) => r.damageSaleValue),
+      commission: sum((r) => r.commission),
+      totalSales: sum((r) => r.totalSales),
+      ...(canSeeProfit ? { salesProfit: sum((r) => r.salesProfit) } : {}),
+    };
+  });
 
   const seesFinance = access.permissions.includes("finance.view");
   const srCost = srCostOf(run?.output.month.staff ?? [], run !== null && run.from === run.to);
@@ -2634,6 +2694,7 @@ export async function dashboardOf(
     damageSaleValue: total((s) => s.damageSaleValue),
     commission: total((s) => s.commission),
     expenses: total((s) => s.expenses),
+    monthlyExpenses: total((s) => s.monthlyExpenses),
     staffCost: total((s) => s.staffCost),
     marketDueCreated: total((s) => s.marketDueCreated),
     oldDuesCollected: total((s) => s.oldDuesCollected),
@@ -2685,6 +2746,7 @@ export async function dashboardOf(
     postedSummaryCount: sheets,
     postedReceiptCount: receipts,
     byDsr,
+    bySr,
     damageLots,
     ...(canSeeProfit && run
       ? {

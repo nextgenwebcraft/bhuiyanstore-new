@@ -1,6 +1,6 @@
 "use client";
 
-import { staffRoleKinds } from "@bsd/contracts";
+import { expenseCategoryKinds, staffRoleKinds } from "@bsd/contracts";
 import { t, type TranslationKey } from "@bsd/i18n";
 import { useId, useState } from "react";
 import { Button } from "@/components/button";
@@ -29,7 +29,15 @@ const specs: { [K in ConfigListId]: ListSpec } = {
     hintKey: "settings.staffRolesHint",
     kinds: staffRoleKinds.map((kind) => ({ value: kind, labelKey: `staff.kind.${kind}` })),
   },
-  expenseCategories: { titleKey: "settings.expenseCategories" },
+  // D155: daily (দৈনিক বিক্রয় হিসাব) or monthly (বেতন ও খরচ → মাসিক খরচ).
+  expenseCategories: {
+    titleKey: "settings.expenseCategories",
+    hintKey: "settings.expenseCategoriesHint",
+    kinds: expenseCategoryKinds.map((kind) => ({
+      value: kind,
+      labelKey: `expenseCategory.kind.${kind}`,
+    })),
+  },
 };
 
 type Item = { id: string; name: string; active: boolean; kind?: string };
