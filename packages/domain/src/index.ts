@@ -94,7 +94,13 @@ export {
   orderFundingPreview,
 } from "./month/order-funding";
 export { companyStatement, type CompanyStatementLine } from "./month/company-statement";
-export { srCost, summarizeDay, type DaySummary, type DsrDaySummary } from "./month/day-summary";
+export {
+  srCost,
+  summarizeDay,
+  type DaySummary,
+  type DsrDaySummary,
+  type SrDaySummary,
+} from "./month/day-summary";
 export { capitalDays, capitalStats, type CapitalDay, type CapitalStats } from "./month/capital";
 export {
   monthKhoroch,

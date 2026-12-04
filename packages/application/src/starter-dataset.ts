@@ -33,6 +33,13 @@ export const STANDARD_EXPENSE_CATEGORIES = [
   "গোডাউন ভাড়া",
 ] as const;
 
+/** D155: standard categories entered on বেতন ও খরচ → মাসিক খরচ (kind monthly), not the daily sheet. */
+export const MONTHLY_EXPENSE_CATEGORIES: ReadonlySet<string> = new Set([
+  "বিদ্যুৎ বিল",
+  "গ্যারেজ ভাড়া",
+  "গোডাউন ভাড়া",
+]);
+
 /** D72: all money is cash; a tenant has one cash account. */
 export const STANDARD_CASH_ACCOUNTS = [{ name: "ক্যাশ", kind: "cash" }] as const;
 
@@ -196,7 +203,11 @@ export async function applyStarterDataset(
   const today = toDbDate(cutoffDate);
 
   const categories = await tx.expenseCategory.createMany({
-    data: STANDARD_EXPENSE_CATEGORIES.map((name) => ({ tenantId, name })),
+    data: STANDARD_EXPENSE_CATEGORIES.map((name) => ({
+      tenantId,
+      name,
+      kind: MONTHLY_EXPENSE_CATEGORIES.has(name) ? "monthly" : "daily",
+    })),
     skipDuplicates: true,
   });
   const accounts = await tx.cashAccount.createMany({

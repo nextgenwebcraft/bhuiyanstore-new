@@ -141,7 +141,7 @@ export const staffRoles = listService({
   },
 });
 
-type ExpenseCategoryRow = { id: string; name: string; active: boolean };
+type ExpenseCategoryRow = { id: string; name: string; kind: string; active: boolean };
 
 export const expenseCategories = listService({
   resource: "expense_category",

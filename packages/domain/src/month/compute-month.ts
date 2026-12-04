@@ -709,6 +709,7 @@ export function computeMonth(input: MonthInput): MonthOutput {
       dsr.sales = dsr.sales.add(soldValue);
       persons.push({
         staffId: line.staffId,
+        ...(line.srId === undefined ? {} : { srId: line.srId }),
         productId: line.productId,
         issued: str(issued),
         returned: str(returned),

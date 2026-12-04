@@ -98,6 +98,11 @@ export const MONEY_KIND_EFFECTS: Readonly<Record<MoneyKind, MoneyKindEffect>> = 
   rebateClaim: { cash: 0, company: "rebate", requiresStaff: false },
   /** D129: repay cheque due — leaves cash book, never companyPayable (cleared only on the cheque). */
   companyCheckPayment: { cash: 0, book: -1, requiresStaff: false },
+  /**
+   * D155: মাসিক খরচ (গোডাউন ভাড়া, গ্যারেজ ভাড়া, বিদ্যুৎ বিল): an operating cost like `expense` (lowers
+   * নিট প্রফিট), but not paid from the day's sales cash, so no cash left, হাতে জমা or cash book move.
+   */
+  monthlyExpense: { cash: 0, expense: "category", requiresStaff: false },
 };
 
 /**

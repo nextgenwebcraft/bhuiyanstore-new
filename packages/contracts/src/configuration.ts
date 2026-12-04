@@ -22,10 +22,18 @@ export const staffRoleUpsertRequestSchema = z.object({
 
 export type StaffRoleUpsertRequest = z.infer<typeof staffRoleUpsertRequestSchema>;
 
+/**
+ * D155: where a category is entered — `daily` on দৈনিক বিক্রয় হিসাব (kind `expense`, lowers হাতে
+ * জমা), `monthly` on বেতন ও খরচ → মাসিক খরচ (kind `monthlyExpense`, profit only).
+ */
+export const expenseCategoryKinds = ["daily", "monthly"] as const;
+export type ExpenseCategoryKind = (typeof expenseCategoryKinds)[number];
+
 /** Godown rent, garage, load/unload, Eid bonus, … Amounts are dated entries, never stored here. */
 export const expenseCategorySchema = z.object({
   id: idSchema,
   name: z.string().min(1),
+  kind: z.enum(expenseCategoryKinds),
   active: z.boolean(),
 });
 
@@ -33,6 +41,7 @@ export type ExpenseCategory = z.infer<typeof expenseCategorySchema>;
 
 export const expenseCategoryUpsertRequestSchema = z.object({
   name: listName,
+  kind: z.enum(expenseCategoryKinds).default("daily"),
   active: z.boolean(),
 });
 

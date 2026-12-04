@@ -735,3 +735,95 @@ describe("D122: line staffId is the selling DSR", () => {
     expect(sumAmounts(rows.map((r) => r.issuedValue))).toBe("720.00");
   });
 });
+
+describe("D154: dashboard bySr groups lines by sheet-owner SR", () => {
+  it("splits one DSR across two SR sheets; totals match byDsr; no srId falls to the DSR", () => {
+    const out = computeMonth({
+      products: [{ id: "A", piecesPerCarton: "24" }],
+      opening: {
+        products: {
+          A: { stock: "200", dueFromCompany: "0", costPrice: "10", salePrice: "20" },
+        },
+      },
+      days: [
+        {
+          date: "2026-11-01",
+          dsrLines: [
+            { staffId: "dsr1", srId: "sr1", productId: "A", issued: "24", returned: "4" },
+            { staffId: "dsr2", srId: "sr1", productId: "A", issued: "12", damaged: "1" },
+            { staffId: "dsr1", srId: "sr2", productId: "A", issued: "6", commission: "5" },
+            // Legacy line (no SR sheet owner): counts under its own DSR.
+            { staffId: "dsr3", productId: "A", issued: "3" },
+          ],
+        },
+      ],
+    });
+    const day = out.days[0];
+    if (!day) throw new Error("no day");
+    expect(day.persons.map((p) => p.srId)).toEqual(["sr1", "sr1", "sr2", undefined]);
+    const summary = summarizeDay(day, { date: "2026-11-01" });
+    const sr = (id: string) => summary.bySr.find((r) => r.staffId === id);
+    expect(summary.bySr.map((r) => r.staffId).sort()).toEqual(["dsr3", "sr1", "sr2"]);
+    // sr1: (24 + 12) × 20 issued, 4 × 20 returned; sr2: 6 × 20 with 5 commission.
+    expect(sr("sr1")?.issuedValue).toBe("720.00");
+    expect(sr("sr1")?.returnValue).toBe("80.00");
+    expect(sr("sr1")?.totalSales).toBe("640.00");
+    expect(sr("sr2")?.issuedValue).toBe("120.00");
+    expect(sr("sr2")?.commission).toBe("5.00");
+    expect(sr("dsr3")?.issuedValue).toBe("60.00");
+    // Same lines, other grouping: every column sums to the byDsr total.
+    for (const key of [
+      "issuedValue",
+      "returnValue",
+      "damageSaleValue",
+      "commission",
+      "totalSales",
+      "salesProfit",
+    ] as const) {
+      expect(sumAmounts(summary.bySr.map((r) => r[key]))).toBe(
+        sumAmounts(summary.byDsr.map((r) => r[key])),
+      );
+    }
+  });
+});
+
+describe("D155: মাসিক খরচ lowers profit, not the day's cash", () => {
+  it("counts monthlyExpense in expenses and net but leaves cash left and the cash book", () => {
+    const month = (money: { kind: "expense" | "monthlyExpense"; amount: string }[]) =>
+      computeMonth({
+        products: [{ id: "A", piecesPerCarton: "24" }],
+        opening: {
+          products: { A: { stock: "100", dueFromCompany: "0", costPrice: "10", salePrice: "20" } },
+        },
+        days: [
+          {
+            date: "2026-11-01",
+            dsrLines: [{ staffId: "d1", productId: "A", issued: "10" }],
+            money: money.map((m) => ({ ...m, category: "rent" })),
+          },
+        ],
+      });
+    const none = month([]);
+    const rent = month([{ kind: "monthlyExpense", amount: "300" }]);
+    const daily = month([{ kind: "expense", amount: "300" }]);
+    const [noneDay] = none.days;
+    const [rentDay] = rent.days;
+    if (!noneDay || !rentDay) throw new Error("no day");
+    // Profit side: same as a daily operating cost.
+    expect(rent.month.profit.expenses).toBe(daily.month.profit.expenses);
+    expect(rent.month.profit.expensesByCategory.rent).toBe("300");
+    expect(rent.month.profit.net).toBe(daily.month.profit.net);
+    expect(rentDay.money.expenses).toBe("300");
+    // Cash side: untouched (a daily operating cost lowers it by 300).
+    expect(rentDay.money.cashLeft).toBe(noneDay.money.cashLeft);
+    expect(rent.month.cashBook).toEqual(none.month.cashBook);
+    expect(daily.days[0]?.money.cashLeft).not.toBe(noneDay.money.cashLeft);
+    // Dashboard summary carries the monthly part so হাতে জমা can leave it out.
+    const summary = summarizeDay(rentDay, {
+      date: "2026-11-01",
+      money: [{ kind: "monthlyExpense", amount: "300", category: "rent" }],
+    });
+    expect(summary.expenses).toBe("300.00");
+    expect(summary.monthlyExpenses).toBe("300.00");
+  });
+});

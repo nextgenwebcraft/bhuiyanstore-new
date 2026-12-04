@@ -21,6 +21,7 @@ const base = {
   postedSummaryCount: 0,
   postedReceiptCount: 0,
   byDsr: [],
+  bySr: [],
   damageLots: [],
 };
 

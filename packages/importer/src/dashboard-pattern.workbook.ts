@@ -262,6 +262,7 @@ describe.skipIf(!workbookPath)("dashboard formulas vs workbook (local only)", ()
           damageSaleValue: fig.damage.toString(),
           commission: v.commission.toString(),
           expenses: v.expenses.toString(),
+          monthlyExpenses: "0", // the workbook has no মাসিক খরচ (D155)
           staffCost: v.staff.toString(),
           marketDueCreated: v.due.toString(),
           oldDuesCollected: v.credit.toString(),
@@ -293,6 +294,7 @@ describe.skipIf(!workbookPath)("dashboard formulas vs workbook (local only)", ()
         damageSaleValue: "0",
         commission: money.commission.toString(),
         expenses: money.expenses.toString(),
+        monthlyExpenses: "0",
         staffCost: money.staff.toString(),
         marketDueCreated: "0",
         oldDuesCollected: "0",

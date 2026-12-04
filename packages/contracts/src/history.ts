@@ -123,7 +123,8 @@ export const historyMoneyKindGroups = {
   shopDues: ["marketDueNew", "marketDueCollected"],
   staffCash: ["staffAdvance", "staffShortage", "staffRepayment", "staffAbsent"],
   srCash: ["srLoan", "srRepayment"],
-  expenses: ["expense"],
+  // D155: মাসিক খরচ shows with the daily operating cost (its kind label tells them apart).
+  expenses: ["expense", "monthlyExpense"],
 } as const;
 
 export type HistoryMoneyKindGroup = keyof typeof historyMoneyKindGroups;

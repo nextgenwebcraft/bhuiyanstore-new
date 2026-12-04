@@ -384,6 +384,7 @@ export const moneyEntryKinds = [
   "cashTransfer",
   "rebateClaim",
   "companyCheckPayment",
+  "monthlyExpense",
 ] as const;
 
 export type MoneyEntryKind = (typeof moneyEntryKinds)[number];
@@ -451,10 +452,15 @@ export const moneyKindPermission: Record<MoneyEntryKind, PermissionId> = {
   cashTransfer: "payment.post",
   rebateClaim: "payment.post",
   companyCheckPayment: "payment.post",
+  monthlyExpense: "payment.post",
 };
 
 /** Kinds that need an expense category. */
-export const moneyCategoryKinds: readonly MoneyEntryKind[] = ["expense", "staffCostPaid"];
+export const moneyCategoryKinds: readonly MoneyEntryKind[] = [
+  "expense",
+  "staffCostPaid",
+  "monthlyExpense",
+];
 
 /** D105: kinds that may name the product they are for (the company statement shows it). */
 export const moneyProductKinds: readonly MoneyEntryKind[] = ["companyIncentive", "rebateClaim"];

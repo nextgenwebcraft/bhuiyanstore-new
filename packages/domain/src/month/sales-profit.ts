@@ -145,14 +145,18 @@ export function dashboardDamageTotal(input: {
  * and কমিশন are already in the profit). D107 মোট বিক্রি = মোট সামারি − মোট ফেরত. হাতে জমা = মোট বিক্রি
  * − মোট ড্যামেজ − মোট কমিশন − অপারেটিং খরচ − ডিএসআর খরচ − নতুন বকেয়া + বকেয়া জমা (দোকানের আদায়).
  * D133: the মোট ড্যামেজ *card* may show `dashboardDamageTotal` (held + deposits); cash still uses
- * `damageSaleValue` here.
+ * `damageSaleValue` here. D155: মাসিক খরচ is part of অপারেটিং খরচ (মোট খরচ, profitCost, নিট প্রফিট)
+ * but is not paid from the sales cash, so হাতে জমা leaves it out.
  */
 export function dashboardTotals(input: {
   issuedValue: DecimalInput;
   returnValue: DecimalInput;
   damageSaleValue: DecimalInput;
   commission: DecimalInput;
+  /** অপারেটিং খরচ, the monthly part included. */
   expenses: DecimalInput;
+  /** D155: the মাসিক খরচ part of `expenses`. */
+  monthlyExpenses: DecimalInput;
   staffCost: DecimalInput;
   /** New shop credit given in the range (নতুন বকেয়া). */
   marketDueCreated: DecimalInput;
@@ -172,7 +176,7 @@ export function dashboardTotals(input: {
   const cashInHand = totalSales
     .sub(toDecimal(input.damageSaleValue))
     .sub(toDecimal(input.commission))
-    .sub(running)
+    .sub(running.sub(toDecimal(input.monthlyExpenses)))
     .sub(toDecimal(input.marketDueCreated))
     .add(toDecimal(input.oldDuesCollected));
   return {

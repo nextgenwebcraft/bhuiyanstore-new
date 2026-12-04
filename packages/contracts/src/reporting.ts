@@ -25,6 +25,25 @@ export const dsrDayRowSchema = z.object({
 
 export type DsrDayRow = z.infer<typeof dsrDayRowSchema>;
 
+/**
+ * D154: one SR's range on the dashboard — the same sales chain as `dsrDayRowSchema`, over the
+ * lines entered on that SR's sheets (D122), whichever DSR sold them. Legacy lines with no SR
+ * sheet owner count under their own DSR. `salesProfit` has the same permission rule.
+ */
+export const srDayRowSchema = z.object({
+  srId: idSchema,
+  srName: z.string(),
+  issuedValue: decimalStringSchema,
+  returnValue: decimalStringSchema,
+  damageSaleValue: decimalStringSchema,
+  commission: decimalStringSchema,
+  /** D107 মোট বিক্রি: issuedValue − returnValue. */
+  totalSales: decimalStringSchema,
+  salesProfit: decimalStringSchema.optional(),
+});
+
+export type SrDayRow = z.infer<typeof srDayRowSchema>;
+
 /** D109: damaged pieces still held for one product at one rate. */
 export const damageLotRowSchema = z.object({
   productId: idSchema,
@@ -142,6 +161,8 @@ export const dashboardSummarySchema = z.object({
   postedSummaryCount: z.number().int().nonnegative(),
   postedReceiptCount: z.number().int().nonnegative(),
   byDsr: z.array(dsrDayRowSchema),
+  /** D154: the same range by sheet-owner SR. */
+  bySr: z.array(srDayRowSchema),
   /** Requires `report.profit_view`. */
   grossProfit: decimalStringSchema.optional(),
   /** Cost value of stock received in the range; requires `inventory.cost_view`. */
