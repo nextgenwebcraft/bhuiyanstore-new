@@ -6,6 +6,10 @@ Evidence-based progress. Mark an item done only with evidence.
 
 The canonical plan is now [PLAN.md](PLAN.md). The owner approved backend integration (D30).
 
+**2026-12-05** ([manifest](../changes/2026-12-05-staff-cash-delete-absent-statement.yaml)): D158 — ডিএসআরের অগ্রিম ও শর্ট rows get মুছুন (existing reverse; edit rules + `payment.reverse`); বিবরণী now lists অনুপস্থিতি ফি (staff run loaded no `staffAbsent`). No migration.
+
+**2026-12-05** ([manifest](../changes/2026-12-05-target-end-dsr-sr-month.yaml)): D156 — order targets leave সেটআপ/dashboard/bell after their end date and show under History → টার্গেট «শেষ হওয়া টার্গেট» with final progress (window-only orders, verified); past end dates and editing an ended target refused. D157 — History → ডিএসআর শিট: year + 12-month filter, SR cards, per-SR product table (কার্টন/পিস with taka under, কমিশন, প্রফিট); old sheet list + reverse button removed from that page. No migration.
+
 **2026-11-27** ([manifest](../changes/2026-11-27-history-summary-salaries-manager.yaml)): D148 — History → মাসিক সারসংক্ষেপ (order, receive, sale, commission, operating cost, each role's খরচ বেতনসহ, net profit); D149 — History → বেতন ইতিহাস (posted salary lines: absent fee, advance/loan/short recovery, cash paid + date, line-by-line breakdown); D150 — History → সারাংশ explains the formula and adds daily average + lowest/highest (line chart); D151 — Manager dashboard shows the full সারসংক্ষেপ (`report.profit_view`). No migration.
 
 **2026-11-26** ([manifest](../changes/2026-11-26-target-delete-history.yaml)): D147 — Super Admin permanently deletes an order target (সেটআপ → অর্ডার টার্গেট); History → টার্গেট lists every target change from the audit log. No migration.

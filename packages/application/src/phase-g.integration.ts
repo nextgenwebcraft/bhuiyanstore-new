@@ -568,6 +568,14 @@ describe("Phase G: payroll runs", () => {
 
   it("D75: Pay Now pays one person after the absent fee and keeps them through the draft", async () => {
     const absent = await money("2026-09-10", "staffAbsent", "500", id.selim);
+    // বিবরণী lists the absent fee (it moves no balance; the staff run used to leave it out).
+    const absentLine = must(
+      (
+        await getStaffStatement(ctx, company, id.selim, { from: "2026-09-10", to: "2026-09-10" })
+      ).lines.find((l) => l.kind === "staffAbsent"),
+    );
+    expect(absentLine.amount).toBe("500");
+    expect(Object.values(absentLine.change).every((v) => v === "0")).toBe(true);
     const proposal = await savePayrollRun(ctx, company, "2026-09", {
       version: 0,
       date: "2026-09-30",

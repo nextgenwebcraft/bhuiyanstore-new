@@ -157,11 +157,24 @@ async function toTargetDto(ctx: AppContext, row: TargetRow, today: string): Prom
   });
 }
 
+/**
+ * D156: a target is live only through its end date. After it, it leaves Setup, the dashboard
+ * and the bell (no stored status change) and shows under History → টার্গেট.
+ */
+function liveWhere(today: string) {
+  return { status: "active", endDate: { gte: toDbDate(today) } };
+}
+
+/** D156: a target whose end date is already past would go straight to History. */
+function assertNotEnded(endDate: string) {
+  if (endDate < todayBusinessDate()) throw invalid("endDate", "validation.target.endPast");
+}
+
 async function countDashboardPins(db: Db, companyId: string, exceptId?: string): Promise<number> {
   return db.orderTarget.count({
     where: {
       companyId,
-      status: "active",
+      ...liveWhere(todayBusinessDate()),
       showOnDashboard: true,
       ...(exceptId ? { id: { not: exceptId } } : {}),
     },
@@ -216,28 +229,39 @@ function auditBody(
   };
 }
 
-/** Active (and optionally archived) targets with live progress. */
+/**
+ * Targets with progress (always only the orders inside each target's own start–end window).
+ * Default: live targets (D156: active and end date ≥ today); `dashboardOnly`: the live pinned ones;
+ * `ended`: targets past their end date or archived, latest end first, for History → টার্গেট.
+ */
 export async function listOrderTargets(
   ctx: AppContext,
   companyId: string,
-  opts?: { dashboardOnly?: boolean; includeArchived?: boolean },
+  opts?: { dashboardOnly?: boolean; ended?: boolean },
 ): Promise<OrderTargetList> {
   await requirePermission(ctx, companyId, "company.view");
   const today = todayBusinessDate();
+  const ended = opts?.ended === true && !opts.dashboardOnly;
   const rows = await ctx.db.orderTarget.findMany({
-    where: {
-      companyId,
-      ...(opts?.dashboardOnly ? { showOnDashboard: true, status: "active" } : {}),
-      ...(!opts?.includeArchived && !opts?.dashboardOnly ? { status: "active" } : {}),
-      ...(opts?.includeArchived && !opts?.dashboardOnly
-        ? { status: { in: ["active", "archived"] } }
-        : {}),
-    },
+    where: ended
+      ? {
+          companyId,
+          OR: [{ status: "archived" }, { status: "active", endDate: { lt: toDbDate(today) } }],
+        }
+      : {
+          companyId,
+          ...liveWhere(today),
+          ...(opts?.dashboardOnly ? { showOnDashboard: true } : {}),
+        },
     include: includeProducts,
-    orderBy: [{ showOnDashboard: "desc" }, { endDate: "asc" }, { createdAt: "desc" }],
+    orderBy: ended
+      ? [{ endDate: "desc" }, { createdAt: "desc" }]
+      : [{ showOnDashboard: "desc" }, { endDate: "asc" }, { createdAt: "desc" }],
   });
   const items = await Promise.all(rows.map((row) => toTargetDto(ctx, row, today)));
-  const dashboardPinned = items.filter((t) => t.status === "active" && t.showOnDashboard).length;
+  const dashboardPinned = ended
+    ? await countDashboardPins(ctx.db, companyId)
+    : items.filter((t) => t.showOnDashboard).length;
   return orderTargetListSchema.parse({ items, dashboardPinned });
 }
 
@@ -259,6 +283,7 @@ export async function createOrderTarget(
   if (data.kind === "product" && quantityCartons === null) {
     throw invalid("quantityCartons", "validation.target.cartons");
   }
+  assertNotEnded(data.endDate);
   await assertDashboardPinSlot(ctx.db, companyId, data.showOnDashboard);
 
   const created = await runIdempotent(
@@ -331,6 +356,11 @@ export async function updateOrderTarget(
     });
     if (!existing) throw invalid("id", "validation.target.unknown");
     if (existing.status !== "active") throw invalid("id", "validation.target.archived");
+    // D156: an ended target stays in History as it was; a new target is added instead.
+    if (fromDbDate(existing.endDate) < todayBusinessDate()) {
+      throw invalid("id", "validation.target.ended");
+    }
+    assertNotEnded(data.endDate);
 
     await assertDashboardPinSlot(tx, companyId, data.showOnDashboard, targetId);
 

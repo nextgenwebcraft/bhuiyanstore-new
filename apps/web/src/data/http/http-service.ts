@@ -15,6 +15,7 @@ import {
   fieldShopSchema,
   fieldVisitSchema,
   historyDsrPageSchema,
+  historyDsrSrMonthSchema,
   historyMoneyPageSchema,
   historyStockDateSummariesSchema,
   historyStockPageSchema,
@@ -265,6 +266,12 @@ export function createHttpService(onUnauthenticated: () => void): HttpDistributi
         `${company(companyId)}/capital-years?${new URLSearchParams({ year }).toString()}`,
         options,
       ),
+    getHistoryDsrSrMonth: (companyId, month, options) =>
+      request(
+        historyDsrSrMonthSchema,
+        `${company(companyId)}/history/dsr-sr-month?${new URLSearchParams({ month }).toString()}`,
+        options,
+      ),
     getMonthlySummary: (companyId, month, options) =>
       request(
         monthlySummarySchema,
@@ -472,6 +479,7 @@ export function createHttpService(onUnauthenticated: () => void): HttpDistributi
     listOrderTargets: (companyId, query, options) => {
       const params = new URLSearchParams();
       if (query?.dashboardOnly) params.set("dashboardOnly", "1");
+      if (query?.ended) params.set("ended", "1");
       const q = params.toString();
       return request(
         orderTargetListSchema,

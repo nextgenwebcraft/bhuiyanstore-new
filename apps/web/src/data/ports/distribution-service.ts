@@ -59,6 +59,7 @@ import type {
   ShareholderRecord,
   ShareholderUpdateRequest,
   HistoryDsrPage,
+  HistoryDsrSrMonth,
   HistoryMoneyKindGroup,
   HistoryMoneyPage,
   HistoryPageQuery,
@@ -345,11 +346,17 @@ export interface DistributionService {
     query: HistoryPageQuery,
     options?: RequestOptions,
   ): Promise<HistoryDsrPage>;
+  /** D157 History → ডিএসআর শিট: SR × product totals for one month. */
+  getHistoryDsrSrMonth(
+    companyId: string,
+    month: string,
+    options?: RequestOptions,
+  ): Promise<HistoryDsrSrMonth>;
 
   /** D111: order-amount targets with progress. Requires `company.view`. */
   listOrderTargets(
     companyId: string,
-    query?: { dashboardOnly?: boolean },
+    query?: { dashboardOnly?: boolean; ended?: boolean },
     options?: RequestOptions,
   ): Promise<OrderTargetList>;
   /** Requires `company.manage`. */

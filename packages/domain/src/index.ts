@@ -96,10 +96,12 @@ export {
 export { companyStatement, type CompanyStatementLine } from "./month/company-statement";
 export {
   srCost,
+  srProductSales,
   summarizeDay,
   type DaySummary,
   type DsrDaySummary,
   type SrDaySummary,
+  type SrProductSales,
 } from "./month/day-summary";
 export { capitalDays, capitalStats, type CapitalDay, type CapitalStats } from "./month/capital";
 export {

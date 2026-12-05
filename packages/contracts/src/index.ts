@@ -176,6 +176,7 @@ export {
 } from "./company-check";
 export {
   historyDsrPageSchema,
+  historyDsrSrMonthSchema,
   historyMoneyKindGroups,
   historyMoneyPageSchema,
   historyPageQuerySchema,
@@ -188,6 +189,7 @@ export {
   historyStockLineSchema,
   historyStockPageSchema,
   type HistoryDsrPage,
+  type HistoryDsrSrMonth,
   type HistoryMoneyKindGroup,
   type HistoryMoneyPage,
   type HistoryPageQuery,

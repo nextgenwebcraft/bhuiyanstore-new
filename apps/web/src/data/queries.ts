@@ -176,6 +176,17 @@ export function useCompanyCapitalYear(companyId: string, year: string) {
   });
 }
 
+/** D157 History → ডিএসআর শিট: SR × product totals for one month. */
+export function useHistoryDsrSrMonth(companyId: string, month: string) {
+  const service = useService();
+  const actorId = useActorId();
+  return useQuery({
+    queryKey: queryKeys.historyDsrSrMonth(actorId, companyId, month),
+    queryFn: ({ signal }) => service.getHistoryDsrSrMonth(companyId, month, { signal }),
+    placeholderData: keepPreviousData,
+  });
+}
+
 /** D148 History → মাসিক সারসংক্ষেপ. */
 export function useMonthlySummary(companyId: string, month: string) {
   const service = useService();
@@ -1026,9 +1037,19 @@ export function useOrderTargets(companyId: string, dashboardOnly = false, enable
   const service = useService();
   const actorId = useActorId();
   return useQuery({
-    queryKey: queryKeys.orderTargets(actorId, companyId, dashboardOnly),
+    queryKey: queryKeys.orderTargets(actorId, companyId, dashboardOnly ? "dashboard" : "all"),
     queryFn: ({ signal }) => service.listOrderTargets(companyId, { dashboardOnly }, { signal }),
     enabled,
+  });
+}
+
+/** D156: targets whose end date has passed, or archived, with their final progress. */
+export function useEndedOrderTargets(companyId: string) {
+  const service = useService();
+  const actorId = useActorId();
+  return useQuery({
+    queryKey: queryKeys.orderTargets(actorId, companyId, "ended"),
+    queryFn: ({ signal }) => service.listOrderTargets(companyId, { ended: true }, { signal }),
   });
 }
 

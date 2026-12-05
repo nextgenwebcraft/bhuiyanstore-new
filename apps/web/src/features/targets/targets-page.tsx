@@ -84,6 +84,7 @@ function TargetDialog({
   onClose: () => void;
 }) {
   const id = useId();
+  const today = useToday();
   const save = useSaveOrderTarget(companyId);
   const products = useProducts(companyId);
   const [values, setValues] = useState(draft);
@@ -108,6 +109,9 @@ function TargetDialog({
     if (!values.endDate) fields.endDate = t("validation.required");
     if (values.startDate && values.endDate && values.startDate > values.endDate) {
       fields.endDate = t("validation.target.dateOrder");
+    } else if (values.endDate && values.endDate < today) {
+      // D156: a past end date would move the target straight to History.
+      fields.endDate = t("validation.target.endPast");
     }
     if (values.kind === "overall") {
       if (!amount || !/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {

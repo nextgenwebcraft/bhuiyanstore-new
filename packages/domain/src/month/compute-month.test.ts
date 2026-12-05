@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sumAmounts } from "../sales";
-import { summarizeDay } from "./day-summary";
+import { srProductSales, summarizeDay } from "./day-summary";
 import { computeMonth } from "./compute-month";
 import type { MonthInput } from "./types";
 
@@ -783,6 +783,89 @@ describe("D154: dashboard bySr groups lines by sheet-owner SR", () => {
       expect(sumAmounts(summary.bySr.map((r) => r[key]))).toBe(
         sumAmounts(summary.byDsr.map((r) => r[key])),
       );
+    }
+  });
+});
+
+describe("D157: srProductSales groups a range by SR and product", () => {
+  it("adds days per SR × product; each SR's rows sum to the dashboard bySr chain", () => {
+    const out = computeMonth({
+      products: [
+        { id: "A", piecesPerCarton: "24" },
+        { id: "B", piecesPerCarton: "12" },
+      ],
+      opening: {
+        products: {
+          A: { stock: "500", dueFromCompany: "0", costPrice: "10", salePrice: "20" },
+          B: { stock: "500", dueFromCompany: "0", costPrice: "5", salePrice: "8" },
+        },
+      },
+      days: [
+        {
+          date: "2026-11-01",
+          dsrLines: [
+            { staffId: "dsr1", srId: "sr1", productId: "A", issued: "24", returned: "4" },
+            { staffId: "dsr2", srId: "sr1", productId: "A", issued: "12", damaged: "1" },
+            { staffId: "dsr1", srId: "sr1", productId: "B", issued: "10", commission: "3" },
+            { staffId: "dsr1", srId: "sr2", productId: "A", issued: "6", commission: "5" },
+          ],
+        },
+        {
+          date: "2026-11-02",
+          dsrLines: [
+            { staffId: "dsr1", srId: "sr1", productId: "A", issued: "30", returned: "6" },
+            // Legacy line (no SR sheet owner): counts under its own DSR.
+            { staffId: "dsr3", productId: "B", issued: "2" },
+          ],
+        },
+      ],
+    });
+    const rows = srProductSales(out.days);
+    const row = (sr: string, product: string) =>
+      rows.find((r) => r.srId === sr && r.productId === product);
+    expect(rows.map((r) => `${r.srId}:${r.productId}`)).toEqual([
+      "sr1:A",
+      "sr1:B",
+      "sr2:A",
+      "dsr3:B",
+    ]);
+    // sr1 × A over two days: samari 24 + 12 + 30, ferot 4 + 6, damage 1 (pieces).
+    expect(row("sr1", "A")).toMatchObject({
+      issued: "66",
+      returned: "10",
+      delivered: "56",
+      damaged: "1",
+      issuedValue: "1320.00",
+      returnValue: "200.00",
+      totalSales: "1120.00",
+      damageSaleValue: "20.00",
+      commission: "0.00",
+      // 56 × (20 − 10) − 1 × (20 − 10)
+      salesProfit: "550.00",
+    });
+    expect(row("sr1", "B")).toMatchObject({
+      issued: "10",
+      commission: "3.00",
+      salesProfit: "27.00",
+    });
+    expect(row("dsr3", "B")?.issuedValue).toBe("16.00");
+    // Same lines as the dashboard SR table: Σ products per SR = Σ days of bySr.
+    const summaries = out.days.map((day) => summarizeDay(day, { date: day.date }));
+    for (const sr of ["sr1", "sr2", "dsr3"]) {
+      for (const key of [
+        "issuedValue",
+        "returnValue",
+        "damageSaleValue",
+        "commission",
+        "totalSales",
+        "salesProfit",
+      ] as const) {
+        expect(sumAmounts(rows.filter((r) => r.srId === sr).map((r) => r[key]))).toBe(
+          sumAmounts(
+            summaries.flatMap((s) => s.bySr.filter((r) => r.staffId === sr)).map((r) => r[key]),
+          ),
+        );
+      }
     }
   });
 });

@@ -2,7 +2,7 @@ import { Decimal, toDecimal } from "../decimal";
 import { roundSettlement } from "../money";
 import { staffCost } from "./money-kinds";
 import { profitLinesOf, salesProfit, type ProfitLine } from "./sales-profit";
-import type { DayInput, DayResult, MoneyKind, PersonDayResult, StaffId } from "./types";
+import type { DayInput, DayResult, MoneyKind, PersonDayResult, ProductId, StaffId } from "./types";
 
 export type DsrDaySummary = {
   staffId: StaffId;
@@ -103,22 +103,120 @@ function profitLinesByPerson(
 ): Map<StaffId, ProfitLine[]> {
   const byStaff = new Map<StaffId, ProfitLine[]>();
   for (const p of day.persons) {
-    const product = day.products.find((x) => x.productId === p.productId);
-    const batch = p.allocations[0];
     const key = keyOf(p);
     const lines = byStaff.get(key) ?? [];
-    lines.push({
-      issued: p.issued,
-      returned: p.returned,
-      damaged: p.damaged,
-      commission: p.commission,
-      salePrice: batch?.salePrice ?? product?.salePrice ?? "0",
-      costPrice: batch?.costPrice ?? product?.costPrice ?? "0",
-      ...(p.damageRate === null || p.damageRate === undefined ? {} : { damageRate: p.damageRate }),
-    });
+    lines.push(personProfitLine(day, p));
     byStaff.set(key, lines);
   }
   return byStaff;
+}
+
+/** One engine person row as a profit line, at the prices of the batch it took from. */
+function personProfitLine(day: DayResult, p: PersonDayResult): ProfitLine {
+  const product = day.products.find((x) => x.productId === p.productId);
+  const batch = p.allocations[0];
+  return {
+    issued: p.issued,
+    returned: p.returned,
+    damaged: p.damaged,
+    commission: p.commission,
+    salePrice: batch?.salePrice ?? product?.salePrice ?? "0",
+    costPrice: batch?.costPrice ?? product?.costPrice ?? "0",
+    ...(p.damageRate === null || p.damageRate === undefined ? {} : { damageRate: p.damageRate }),
+  };
+}
+
+/**
+ * D157 History → ডিএসআর শিট: one SR's sales of one product over a range. Pieces (সামারি, ফেরত,
+ * বিক্রি = সামারি − ফেরত, ড্যামেজ) and D154's sales chain in taka.
+ */
+export type SrProductSales = {
+  srId: StaffId;
+  productId: ProductId;
+  issued: string;
+  returned: string;
+  delivered: string;
+  damaged: string;
+  issuedValue: string;
+  returnValue: string;
+  /** মোট বিক্রি = সামারি − ফেরত (taka), as on the dashboard SR table. */
+  totalSales: string;
+  damageSaleValue: string;
+  commission: string;
+  salesProfit: string;
+};
+
+type SrProductSums = {
+  srId: StaffId;
+  productId: ProductId;
+  issued: Decimal;
+  returned: Decimal;
+  damaged: Decimal;
+  issuedValue: Decimal;
+  returnValue: Decimal;
+  damageSaleValue: Decimal;
+  commission: Decimal;
+  salesProfit: Decimal;
+};
+
+/**
+ * D157: the days' DSR lines grouped by sheet-owner SR (D154: else the line's DSR) and product.
+ * Each day's group goes through `salesProfit` (D69/D74/D119) and is rounded like the dashboard's
+ * daily rows, then the days are added. Rows keep first-appearance order.
+ */
+export function srProductSales(days: readonly DayResult[]): SrProductSales[] {
+  const zero = new Decimal(0);
+  const totals = new Map<string, SrProductSums>();
+  for (const day of days) {
+    const groups = new Map<string, { srId: StaffId; productId: ProductId; lines: ProfitLine[] }>();
+    for (const p of day.persons) {
+      const srId = p.srId ?? p.staffId;
+      const key = JSON.stringify([srId, p.productId]);
+      const group = groups.get(key) ?? { srId, productId: p.productId, lines: [] };
+      group.lines.push(personProfitLine(day, p));
+      groups.set(key, group);
+    }
+    for (const [key, group] of groups) {
+      const parts = salesProfit(group.lines);
+      const t = totals.get(key) ?? {
+        srId: group.srId,
+        productId: group.productId,
+        issued: zero,
+        returned: zero,
+        damaged: zero,
+        issuedValue: zero,
+        returnValue: zero,
+        damageSaleValue: zero,
+        commission: zero,
+        salesProfit: zero,
+      };
+      totals.set(key, {
+        ...t,
+        issued: t.issued.add(toDecimal(parts.issued)),
+        returned: t.returned.add(toDecimal(parts.returned)),
+        damaged: t.damaged.add(toDecimal(parts.damaged)),
+        issuedValue: t.issuedValue.add(toDecimal(parts.issuedValue)),
+        returnValue: t.returnValue.add(toDecimal(parts.returnValue)),
+        damageSaleValue: t.damageSaleValue.add(toDecimal(parts.damageValue)),
+        commission: t.commission.add(toDecimal(parts.commission)),
+        salesProfit: t.salesProfit.add(toDecimal(parts.profit)),
+      });
+    }
+  }
+  return [...totals.values()].map((t) => ({
+    srId: t.srId,
+    productId: t.productId,
+    issued: t.issued.toString(),
+    returned: t.returned.toString(),
+    delivered: t.issued.sub(t.returned).toString(),
+    damaged: t.damaged.toString(),
+    issuedValue: roundSettlement(t.issuedValue),
+    returnValue: roundSettlement(t.returnValue),
+    totalSales: roundSettlement(t.issuedValue.sub(t.returnValue)),
+    damageSaleValue: roundSettlement(t.damageSaleValue),
+    commission: roundSettlement(t.commission),
+    salesProfit: roundSettlement(t.salesProfit),
+  }));
 }
 
 /** D69's sales-chain columns for one person's lines (dashboard per-DSR and per-SR tables). */

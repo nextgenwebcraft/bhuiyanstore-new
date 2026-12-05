@@ -7,6 +7,7 @@ import { useId, useState } from "react";
 import { DsrSelect, type DsrChoice } from "@/features/daily/dsr-select";
 import { Button } from "@/components/button";
 import { useConfirm } from "@/components/confirm-dialog";
+import { DeleteButton } from "@/components/delete-button";
 import {
   money,
   tableClass,
@@ -23,7 +24,12 @@ import { FormSkeleton } from "@/components/skeleton";
 import { StatePanel } from "@/components/state-panel";
 import { TableScroller } from "@/components/table-scroller";
 import { describeError } from "@/data/ports/service-error";
-import { useCorrectMoneyEntry, useMoneyEntries, usePostMoneyEntry } from "@/data/queries";
+import {
+  useCorrectMoneyEntry,
+  useMoneyEntries,
+  usePostMoneyEntry,
+  useReverseMoneyEntry,
+} from "@/data/queries";
 import { canEditDailyMoney, canPostDailyMoney, clean } from "@/features/daily/daily-kit";
 import { useCurrentWorkspace } from "@/features/shell/workspace-context";
 
@@ -183,11 +189,7 @@ function EntryForm({
       {error ? <StatePanel tone="error" title={error} /> : null}
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" disabled={pending} onClick={() => void submit()}>
-          {pending
-            ? t("common.posting")
-            : editing
-              ? t("money.correct")
-              : t("common.post")}
+          {pending ? t("common.posting") : editing ? t("money.correct") : t("common.post")}
         </Button>
         {editing ? (
           <Button disabled={pending} onClick={onClearEdit}>
@@ -202,11 +204,16 @@ function EntryForm({
 function Entries({
   rows,
   canEdit,
+  canDelete,
   onEdit,
+  onDelete,
 }: {
   rows: MoneyEntry[];
   canEdit: boolean;
+  /** Delete = reverse (the row leaves every balance and hishab; the record stays). */
+  canDelete: boolean;
   onEdit: (entry: MoneyEntry) => void;
+  onDelete: (entry: MoneyEntry) => Promise<unknown>;
 }) {
   const total = (kind: StaffCashKind) =>
     sumAmounts([
@@ -252,7 +259,16 @@ function Entries({
                     {canEdit ? (
                       <td className={`${tdClass} text-right`}>
                         {!entry.dsrDayId && !entry.payrollRunId ? (
-                          <Button onClick={() => onEdit(entry)}>{t("common.edit")}</Button>
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <Button onClick={() => onEdit(entry)}>{t("common.edit")}</Button>
+                            {canDelete ? (
+                              <DeleteButton
+                                name={`${entry.staffName ?? ""} — ${kind ? t(LABEL[kind]) : ""}`}
+                                message={t("staffCash.deleteConfirm")}
+                                onDelete={() => onDelete(entry)}
+                              />
+                            ) : null}
+                          </div>
                         ) : null}
                       </td>
                     ) : null}
@@ -316,7 +332,10 @@ export function StaffCashEntry({
   const kinds = KINDS.filter((k) =>
     permissions.includes(moneyKindPermission[staffCashRequest(k, "0").kind]),
   );
+  const reverse = useReverseMoneyEntry(companyId);
   const canEdit = canEditDailyMoney(loginRoleKind, handoverLocked);
+  // Same rule as Edit, plus the reverse permission; payroll- and sheet-owned rows never qualify.
+  const canDelete = canEdit && permissions.includes("payment.reverse");
   const canCreate = canPostDailyMoney(loginRoleKind, handoverLocked) && kinds.length > 0;
   return (
     <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
@@ -340,13 +359,16 @@ export function StaffCashEntry({
         <QueryError error={entries.error} onRetry={() => void entries.refetch()} />
       ) : (
         <Entries
-          rows={entries.data.filter(
-            (e) => e.status === "posted" && staffCashKindOf(e) !== null,
-          )}
+          rows={entries.data.filter((e) => e.status === "posted" && staffCashKindOf(e) !== null)}
           canEdit={canEdit}
+          canDelete={canDelete}
           onEdit={(entry) => {
             if (entry.staffId) setPicked(entry.staffId);
             setEditing(entry);
+          }}
+          onDelete={async (entry) => {
+            await reverse.mutateAsync(entry.id);
+            if (editing?.id === entry.id) setEditing(null);
           }}
         />
       )}

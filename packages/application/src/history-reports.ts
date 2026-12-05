@@ -1,7 +1,9 @@
 import {
+  historyDsrSrMonthSchema,
   monthSchema,
   monthlySummarySchema,
   salaryHistorySchema,
+  type HistoryDsrSrMonth,
   type MonthlySummary,
   type SalaryHistory,
 } from "@bsd/contracts";
@@ -15,10 +17,12 @@ import {
   monthOf,
   recoveryTotal,
   roundSettlement,
+  srProductSales,
   sumAmounts,
   todayBusinessDate,
   toDecimal,
   type MoneyKind,
+  type SrProductSales,
   type StaffRoleRef,
 } from "@bsd/domain";
 import { requirePermission } from "./access";
@@ -26,6 +30,7 @@ import type { AppContext } from "./context";
 import { dashboardOf, requireAll } from "./daily";
 import { fromDbDate, toDbDate } from "./dates";
 import { invalid } from "./errors";
+import { namesFor, rangeRun } from "./ledger";
 import { staffCompanyIds } from "./master";
 import { plain } from "./numeric";
 import { unpostedSalaryCount } from "./payroll";
@@ -291,3 +296,85 @@ export async function listSalaryHistory(
     },
   });
 }
+
+/**
+ * D157 History → ডিএসআর শিট: for one calendar month, each SR who owns posted sheets (D154 grain)
+ * with every product on those sheets — সামারি, ফেরত, বিক্রি, ড্যামেজ in pieces and the D154 taka
+ * chain (`srProductSales`, the same lines and prices as the dashboard SR table). A future month
+ * or a month before the go-live cutoff is empty. মোট প্রফিট needs cost + profit view.
+ */
+export async function getDsrSrMonth(
+  ctx: AppContext,
+  companyId: string,
+  monthInput: unknown,
+): Promise<HistoryDsrSrMonth> {
+  const access = await requirePermission(ctx, companyId, "sale.view");
+  const canSeeProfit =
+    access.permissions.includes("inventory.cost_view") &&
+    access.permissions.includes("report.profit_view");
+  const today = todayBusinessDate();
+  const month = parseMonth(monthInput);
+  const from = firstOfMonth(month);
+  const to = lastOfMonth(month) > today ? today : lastOfMonth(month);
+  if (month > monthOf(today)) {
+    return historyDsrSrMonthSchema.parse({ month, from, to: lastOfMonth(month), srs: [] });
+  }
+  const [run, names] = await Promise.all([
+    rangeRun(ctx.db, access, from, to),
+    namesFor(ctx.db, access, to),
+  ]);
+  const rows = run ? srProductSales(run.output.days) : [];
+  const productOrder = new Map(names.products.map((p, index) => [p.id, index]));
+  const productOf = new Map(names.products.map((p) => [p.id, p]));
+  const money = (r: Pick<SrProductSales, MoneyKey>) => ({
+    issuedValue: r.issuedValue,
+    returnValue: r.returnValue,
+    totalSales: r.totalSales,
+    damageSaleValue: r.damageSaleValue,
+    commission: r.commission,
+    ...(canSeeProfit ? { salesProfit: r.salesProfit } : {}),
+  });
+  const srIds = [...new Set(rows.map((r) => r.srId))];
+  const srs = srIds
+    .map((srId) => {
+      const mine = rows
+        .filter((r) => r.srId === srId)
+        .sort(
+          (a, b) =>
+            (productOrder.get(a.productId) ?? Number.MAX_SAFE_INTEGER) -
+            (productOrder.get(b.productId) ?? Number.MAX_SAFE_INTEGER),
+        );
+      const total = (key: MoneyKey) => sumAmounts(["0", ...mine.map((r) => r[key])]);
+      return {
+        srId,
+        srName: names.staff.get(srId) ?? "",
+        totals: money({
+          issuedValue: total("issuedValue"),
+          returnValue: total("returnValue"),
+          totalSales: total("totalSales"),
+          damageSaleValue: total("damageSaleValue"),
+          commission: total("commission"),
+          salesProfit: total("salesProfit"),
+        }),
+        products: mine.map((r) => {
+          const product = productOf.get(r.productId);
+          return {
+            productId: r.productId,
+            productName: product?.name ?? "",
+            sku: product?.sku ?? "",
+            piecesPerCarton: product?.piecesPerCarton ?? "1",
+            issued: r.issued,
+            returned: r.returned,
+            delivered: r.delivered,
+            damaged: r.damaged,
+            ...money(r),
+          };
+        }),
+      };
+    })
+    .sort((a, b) => a.srName.localeCompare(b.srName, "bn"));
+  return historyDsrSrMonthSchema.parse({ month, from, to, srs });
+}
+
+type MoneyKey =
+  "issuedValue" | "returnValue" | "totalSales" | "damageSaleValue" | "commission" | "salesProfit";

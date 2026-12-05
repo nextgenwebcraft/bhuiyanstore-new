@@ -62,11 +62,8 @@ export const queryKeys = {
     companyResource(actorId, companyId, resourceIds.staffRecord),
   shops: (actorId: string, companyId: string) =>
     companyResource(actorId, companyId, resourceIds.shop),
-  orderTargets: (actorId: string, companyId: string, dashboardOnly: boolean) =>
-    [
-      ...companyResource(actorId, companyId, resourceIds.orderTarget),
-      dashboardOnly ? "dashboard" : "all",
-    ] as const,
+  orderTargets: (actorId: string, companyId: string, scope: "dashboard" | "all" | "ended") =>
+    [...companyResource(actorId, companyId, resourceIds.orderTarget), scope] as const,
   orderTargetHistory: (actorId: string, companyId: string) =>
     [...companyResource(actorId, companyId, resourceIds.orderTarget), "history"] as const,
   shopStatement: (actorId: string, companyId: string, shopId: string, from: string, to: string) =>
@@ -188,6 +185,12 @@ export const queryKeys = {
       pageSize,
       date ?? "",
       status,
+    ] as const,
+  historyDsrSrMonth: (actorId: string, companyId: string, month: string) =>
+    [
+      ...companyResource(actorId, companyId, resourceIds.dsrDay),
+      "history-sr-month",
+      month,
     ] as const,
   historyDsr: (
     actorId: string,
