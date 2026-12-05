@@ -1,15 +1,17 @@
 import {
   historyDsrSrMonthSchema,
+  historyDsrSrRangeSchema,
   monthSchema,
   monthlySummarySchema,
   salaryHistorySchema,
   type HistoryDsrSrMonth,
+  type HistoryDsrSrRange,
   type MonthlySummary,
   type SalaryHistory,
 } from "@bsd/contracts";
 import {
   MONEY_KIND_EFFECTS,
-  cashPay,
+  cashPayWithBonus,
   firstOfMonth,
   lastOfMonth,
   monthKhoroch,
@@ -25,7 +27,7 @@ import {
   type SrProductSales,
   type StaffRoleRef,
 } from "@bsd/domain";
-import { requirePermission } from "./access";
+import { requirePermission, type CompanyAccess } from "./access";
 import type { AppContext } from "./context";
 import { dashboardOf, requireAll } from "./daily";
 import { fromDbDate, toDbDate } from "./dates";
@@ -34,6 +36,7 @@ import { namesFor, rangeRun } from "./ledger";
 import { staffCompanyIds } from "./master";
 import { plain } from "./numeric";
 import { unpostedSalaryCount } from "./payroll";
+import { parseReportRange } from "./report-range";
 
 /**
  * History → মাসিক সারসংক্ষেপ (D148) and বেতন ইতিহাস (D149). Read models only: every figure comes
@@ -161,7 +164,8 @@ export async function getMonthlySummary(
 /**
  * D149: every posted salary line of the year (optionally one month): salary, absent fee, what was
  * recovered from advance / loan / shortage, ক্যাশ পাবে and the cash actually paid. The absent fee
- * is salary − the posted accrual, as payroll stores it (D67); it never touches a balance.
+ * is salary + হাজিরা বোনাস (D159) − the posted accrual, as payroll stores it (D67); it never
+ * touches a balance.
  */
 export async function listSalaryHistory(
   ctx: AppContext,
@@ -234,6 +238,7 @@ export async function listSalaryHistory(
       const posting = postings.get(`${run.id}:${l.staffId}`);
       const salary = plain(l.salary);
       const payable = roundSettlement(sumAmounts(["0", ...(posting?.accrual ?? [])]));
+      const bonus = roundSettlement(plain(l.attendanceBonus));
       const recovery = {
         advance: roundSettlement(plain(l.recoverAdvance)),
         loan: roundSettlement(plain(l.recoverLoan)),
@@ -256,13 +261,17 @@ export async function listSalaryHistory(
           staffName: l.staff.name,
           roleName: role?.role.name ?? "",
           salary: roundSettlement(salary),
-          absent: roundSettlement(toDecimal(salary).sub(toDecimal(payable))),
+          absent: roundSettlement(toDecimal(salary).add(bonus).sub(toDecimal(payable))),
+          attendanceBonus: bonus,
           payable,
           owed,
           recovery,
           remaining: { advance: left("advance"), loan: left("loan"), shortage: left("shortage") },
           recoveryTotal: roundSettlement(recoveryTotal(recovery)),
-          cashPay: roundSettlement(cashPay(payable, recovery)),
+          // D159: payable − bonus is salary − absent; the bonus is paid in cash, never recovered.
+          cashPay: roundSettlement(
+            cashPayWithBonus(toDecimal(payable).sub(bonus).toString(), recovery, bonus),
+          ),
           cashPaid: roundSettlement(sumAmounts(["0", ...(posting?.paid ?? [])])),
           postedDate: posting?.postedDate ?? fromDbDate(run.date),
           paidDate: posting?.paidDate ?? null,
@@ -290,6 +299,7 @@ export async function listSalaryHistory(
     totals: {
       salary: total((r) => r.salary),
       absent: total((r) => r.absent),
+      attendanceBonus: total((r) => r.attendanceBonus),
       recovery: total((r) => r.recoveryTotal),
       cashPay: total((r) => r.cashPay),
       cashPaid: total((r) => r.cashPaid),
@@ -309,9 +319,6 @@ export async function getDsrSrMonth(
   monthInput: unknown,
 ): Promise<HistoryDsrSrMonth> {
   const access = await requirePermission(ctx, companyId, "sale.view");
-  const canSeeProfit =
-    access.permissions.includes("inventory.cost_view") &&
-    access.permissions.includes("report.profit_view");
   const today = todayBusinessDate();
   const month = parseMonth(monthInput);
   const from = firstOfMonth(month);
@@ -319,6 +326,33 @@ export async function getDsrSrMonth(
   if (month > monthOf(today)) {
     return historyDsrSrMonthSchema.parse({ month, from, to: lastOfMonth(month), srs: [] });
   }
+  return historyDsrSrMonthSchema.parse({
+    month,
+    from,
+    to,
+    srs: await srSales(ctx, access, from, to),
+  });
+}
+
+/**
+ * D160: SR × product totals for a report range (dashboard এসআর অনুযায়ী → 👁). Same lines and
+ * prices as the dashboard SR table, so each SR's totals equal that table's row.
+ */
+export async function getDsrSrRange(
+  ctx: AppContext,
+  companyId: string,
+  query: unknown,
+): Promise<HistoryDsrSrRange> {
+  const access = await requirePermission(ctx, companyId, "sale.view");
+  const { from, to } = parseReportRange(query);
+  return historyDsrSrRangeSchema.parse({ from, to, srs: await srSales(ctx, access, from, to) });
+}
+
+/** D157/D160: posted sheets in [from, to] by SR × product; profit only with permission. */
+async function srSales(ctx: AppContext, access: CompanyAccess, from: string, to: string) {
+  const canSeeProfit =
+    access.permissions.includes("inventory.cost_view") &&
+    access.permissions.includes("report.profit_view");
   const [run, names] = await Promise.all([
     rangeRun(ctx.db, access, from, to),
     namesFor(ctx.db, access, to),
@@ -335,7 +369,7 @@ export async function getDsrSrMonth(
     ...(canSeeProfit ? { salesProfit: r.salesProfit } : {}),
   });
   const srIds = [...new Set(rows.map((r) => r.srId))];
-  const srs = srIds
+  return srIds
     .map((srId) => {
       const mine = rows
         .filter((r) => r.srId === srId)
@@ -373,7 +407,6 @@ export async function getDsrSrMonth(
       };
     })
     .sort((a, b) => a.srName.localeCompare(b.srName, "bn"));
-  return historyDsrSrMonthSchema.parse({ month, from, to, srs });
 }
 
 type MoneyKey =

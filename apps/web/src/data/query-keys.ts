@@ -192,6 +192,13 @@ export const queryKeys = {
       "history-sr-month",
       month,
     ] as const,
+  historyDsrSrRange: (actorId: string, companyId: string, from: string, to: string) =>
+    [
+      ...companyResource(actorId, companyId, resourceIds.dsrDay),
+      "history-sr-range",
+      from,
+      to,
+    ] as const,
   historyDsr: (
     actorId: string,
     companyId: string,

@@ -187,6 +187,17 @@ export function useHistoryDsrSrMonth(companyId: string, month: string) {
   });
 }
 
+/** D160: SR × product totals for a report range; fetched only while `enabled` (dialog open). */
+export function useHistoryDsrSrRange(companyId: string, range: ReportRange, enabled: boolean) {
+  const service = useService();
+  const actorId = useActorId();
+  return useQuery({
+    queryKey: queryKeys.historyDsrSrRange(actorId, companyId, range.from, range.to),
+    queryFn: ({ signal }) => service.getHistoryDsrSrRange(companyId, range, { signal }),
+    enabled,
+  });
+}
+
 /** D148 History → মাসিক সারসংক্ষেপ. */
 export function useMonthlySummary(companyId: string, month: string) {
   const service = useService();

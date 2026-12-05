@@ -9,12 +9,19 @@ import type {
 } from "@bsd/contracts";
 import { EmptyListNote } from "@/components/empty-list-note";
 import { useAsyncAction } from "@/lib/async-action";
-import { lastOfMonth, monthOf, type OwedBucket, owedBuckets } from "@bsd/domain";
+import {
+  lastOfMonth,
+  monthOf,
+  type OwedBucket,
+  owedBuckets,
+  sumAmounts,
+  toDecimal,
+} from "@bsd/domain";
 import { formatBusinessDate, formatMonth, t } from "@bsd/i18n";
 import { useState } from "react";
 import { Button } from "@/components/button";
 import { DatePicker, MonthPicker } from "@/components/date-picker";
-import { Field } from "@/components/field";
+import { Field, inputClass } from "@/components/field";
 import { FormDialog } from "@/components/form-dialog";
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
@@ -62,7 +69,10 @@ function draftOf(line: PayrollLine): Draft {
 
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 
-/** D75: confirm one person's Pay Now: their salary, absent fee, recovery and Cash Pabe. */
+/**
+ * D75: confirm one person's Pay Now: their salary, absent fee, recovery and Cash Pabe. D159: with
+ * no absent fee that month, a হাজিরা বোনাস (numbers only) is added to the salary and paid in cash.
+ */
 function PayNowDialog({
   run,
   month,
@@ -78,29 +88,47 @@ function PayNowDialog({
   const command = usePayrollCommand(company.id, month);
   const today = useToday();
   const [payDate, setPayDate] = useState(today);
+  const [bonusText, setBonusText] = useState("");
+  const [bonusError, setBonusError] = useState<string | null>(null);
   const action = useAsyncAction();
+  const bonusAllowed = toDecimal(line.absent).isZero();
+  const bonus = bonusAllowed ? clean(bonusText) : "";
+  const bonusValid = bonus === "" || AMOUNT.test(bonus);
   const rows: [string, string][] = [
     [t("payroll.salary"), money(line.salary)],
     [t("payroll.absent"), money(line.absent)],
     [t("payroll.recovery"), money(line.recoveryTotal)],
   ];
+  if (bonusAllowed)
+    rows.push([`+ ${t("payroll.attendanceBonus")}`, money(bonusValid ? bonus || "0" : "0")]);
+  const cash = sumAmounts([line.cashPay, bonusValid && bonus ? bonus : "0"]);
 
   return (
     <FormDialog
       open
       title={`${t("payroll.payNow.title")}: ${line.staffName}`}
-      error={action.error}
+      error={bonusError ?? action.error}
       pending={action.busy}
       submitLabel={t("payroll.payNow")}
       onClose={onClose}
-      onSubmit={() =>
+      onSubmit={() => {
+        if (!bonusValid) {
+          setBonusError(t("validation.opening.amount"));
+          return;
+        }
+        setBonusError(null);
         void action.run(() =>
           command.mutateAsync({
             action: "payStaff",
-            input: { version: run.version, payDate, staffId: line.staffId },
+            input: {
+              version: run.version,
+              payDate,
+              staffId: line.staffId,
+              attendanceBonus: bonus && !toDecimal(bonus).isZero() ? bonus : null,
+            },
           }),
-        )
-      }
+        );
+      }}
     >
       <dl className="flex flex-col gap-1 text-sm">
         {rows.map(([label, value]) => (
@@ -111,9 +139,27 @@ function PayNowDialog({
         ))}
         <div className="flex justify-between gap-4 border-t border-border pt-1 font-semibold">
           <dt>{t("payroll.cashPay")}</dt>
-          <dd className="tabular-nums">{money(line.cashPay)}</dd>
+          <dd className="tabular-nums">{money(cash)}</dd>
         </div>
       </dl>
+      {bonusAllowed ? (
+        <Field
+          id="pay-now-bonus"
+          label={t("payroll.attendanceBonus")}
+          hint={t("payroll.attendanceBonusHint")}
+          error={bonusValid ? undefined : t("validation.opening.amount")}
+        >
+          <input
+            id="pay-now-bonus"
+            inputMode="decimal"
+            value={bonusText}
+            placeholder="0"
+            // Numbers only: anything other than a digit or the decimal point is dropped.
+            onChange={(event) => setBonusText(clean(event.target.value).replace(/[^\d.]/g, ""))}
+            className={inputClass}
+          />
+        </Field>
+      ) : null}
       <Field id="pay-now-date" label={t("payroll.payDate")}>
         <DatePicker
           id="pay-now-date"

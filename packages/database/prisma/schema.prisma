@@ -987,6 +987,9 @@ model PayrollLine {
   recoverAdvance  Decimal    @default(0) @map("recover_advance") @db.Decimal(20, 2)
   recoverLoan     Decimal    @default(0) @map("recover_loan") @db.Decimal(20, 2)
   recoverShortage Decimal    @default(0) @map("recover_shortage") @db.Decimal(20, 2)
+  /// D159 হাজিরা বোনাস given at Pay Now (only with no absent fee that month); part of the posted
+  /// salary accrual and always paid in cash, never recovered.
+  attendanceBonus Decimal    @default(0) @map("attendance_bonus") @db.Decimal(20, 2)
   /// What the person owed on the run date, snapshotted at approval (the ledger then includes the recovery).
   owedAdvance     Decimal?   @map("owed_advance") @db.Decimal(20, 2)
   owedLoan        Decimal?   @map("owed_loan") @db.Decimal(20, 2)

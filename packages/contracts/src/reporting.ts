@@ -316,7 +316,9 @@ export const salaryHistoryRowSchema = z.object({
   salary: decimalStringSchema,
   /** Absent fee: lowers the payable only; never taken from a balance (D67). */
   absent: decimalStringSchema,
-  /** salary − absent (the salary booked as expense). */
+  /** D159 হাজিরা বোনাস (0 when none). */
+  attendanceBonus: decimalStringSchema,
+  /** salary − absent + attendance bonus (the salary booked as expense). */
   payable: decimalStringSchema,
   /** What the person owed when the salary was posted. */
   owed: z.object({
@@ -336,7 +338,7 @@ export const salaryHistoryRowSchema = z.object({
     shortage: decimalStringSchema,
   }),
   recoveryTotal: decimalStringSchema,
-  /** ক্যাশ পাবে: payable − recovery. */
+  /** ক্যাশ পাবে: payable − recovery (the bonus is never recovered). */
   cashPay: decimalStringSchema,
   /** Cash actually paid (posted salaryPaid); 0 until paid. */
   cashPaid: decimalStringSchema,
@@ -359,6 +361,7 @@ export const salaryHistorySchema = z.object({
   totals: z.object({
     salary: decimalStringSchema,
     absent: decimalStringSchema,
+    attendanceBonus: decimalStringSchema,
     recovery: decimalStringSchema,
     cashPay: decimalStringSchema,
     cashPaid: decimalStringSchema,

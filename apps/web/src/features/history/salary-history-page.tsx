@@ -124,7 +124,7 @@ export function SalaryHistoryPage() {
         <QueryError error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <div className="flex flex-col gap-6">
-          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-6">
             <StatTile
               label={t("salaryHistory.col.salary")}
               value={formatMoney(query.data.totals.salary)}
@@ -132,6 +132,10 @@ export function SalaryHistoryPage() {
             <StatTile
               label={t("salaryHistory.col.absent")}
               value={formatMoney(query.data.totals.absent)}
+            />
+            <StatTile
+              label={t("salaryHistory.col.attendanceBonus")}
+              value={formatMoney(query.data.totals.attendanceBonus)}
             />
             <StatTile
               label={t("salaryHistory.col.recovery")}
@@ -165,6 +169,9 @@ export function SalaryHistoryPage() {
                     </th>
                     <th scope="col" className={thNum}>
                       {t("salaryHistory.col.absent")}
+                    </th>
+                    <th scope="col" className={thNum}>
+                      {t("salaryHistory.col.attendanceBonus")}
                     </th>
                     <th scope="col" className={thNum}>
                       {t("salaryHistory.col.recovery")}
@@ -201,6 +208,7 @@ export function SalaryHistoryPage() {
                           </td>
                           <td className={tdNum}>{formatMoney(row.salary)}</td>
                           <td className={tdNum}>{formatMoney(row.absent)}</td>
+                          <td className={tdNum}>{formatMoney(row.attendanceBonus)}</td>
                           <td className={tdNum}>{formatMoney(row.recoveryTotal)}</td>
                           <td className={`${tdNum} font-semibold`}>
                             {nonZero(row.cashPaid) || row.paidDate
@@ -223,7 +231,7 @@ export function SalaryHistoryPage() {
                         </tr>
                         {expanded ? (
                           <tr className="bg-surface-muted">
-                            <td colSpan={8} className="px-4 py-4">
+                            <td colSpan={9} className="px-4 py-4">
                               <SalaryBreakdown row={row} />
                             </td>
                           </tr>
@@ -241,7 +249,7 @@ export function SalaryHistoryPage() {
   );
 }
 
-/** বেতন − অনুপস্থিতি ফি = পাওনা বেতন; − অগ্রিম / ঋণ / শর্ট কর্তন = ক্যাশ পাবে; then what was paid. */
+/** বেতন − অনুপস্থিতি ফি (+ হাজিরা বোনাস, D159) = পাওনা বেতন; − অগ্রিম / ঋণ / শর্ট কর্তন = ক্যাশ পাবে; then what was paid. */
 function SalaryBreakdown({ row }: { row: SalaryHistoryRow }) {
   const buckets = [
     ["advance", "salaryHistory.recover.advance"],
@@ -258,6 +266,12 @@ function SalaryBreakdown({ row }: { row: SalaryHistoryRow }) {
             value={row.absent}
             hint={t("salaryHistory.absentHint")}
           />
+          {nonZero(row.attendanceBonus) ? (
+            <Line
+              label={`+ ${t("salaryHistory.col.attendanceBonus")}`}
+              value={row.attendanceBonus}
+            />
+          ) : null}
           <Line label={`= ${t("salaryHistory.col.payable")}`} value={row.payable} strong />
           {buckets.map(([bucket, labelKey]) => (
             <Line

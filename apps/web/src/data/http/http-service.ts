@@ -16,6 +16,7 @@ import {
   fieldVisitSchema,
   historyDsrPageSchema,
   historyDsrSrMonthSchema,
+  historyDsrSrRangeSchema,
   historyMoneyPageSchema,
   historyStockDateSummariesSchema,
   historyStockPageSchema,
@@ -270,6 +271,12 @@ export function createHttpService(onUnauthenticated: () => void): HttpDistributi
       request(
         historyDsrSrMonthSchema,
         `${company(companyId)}/history/dsr-sr-month?${new URLSearchParams({ month }).toString()}`,
+        options,
+      ),
+    getHistoryDsrSrRange: (companyId, range, options) =>
+      request(
+        historyDsrSrRangeSchema,
+        `${company(companyId)}/history/dsr-sr-range?${new URLSearchParams(range).toString()}`,
         options,
       ),
     getMonthlySummary: (companyId, month, options) =>

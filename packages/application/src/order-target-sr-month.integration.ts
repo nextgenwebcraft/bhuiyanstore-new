@@ -4,10 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCompany } from "./companies";
 import { staffRoles } from "./configuration";
 import type { AppContext } from "./context";
-import { postDsrDay, postStockEntries, saveDsrDay } from "./daily";
+import { getDashboardSummary, postDsrDay, postStockEntries, saveDsrDay } from "./daily";
 import { toDbDate } from "./dates";
 import { AppError } from "./errors";
-import { getDsrSrMonth } from "./history-reports";
+import { getDsrSrMonth, getDsrSrRange } from "./history-reports";
 import { createOrderTarget, listOrderTargets, updateOrderTarget } from "./order-targets";
 import { createProduct } from "./products";
 import { createStaff } from "./staff";
@@ -248,5 +248,26 @@ describe("D157: History → ডিএসআর শিট by SR and product", () 
     expect((await getDsrSrMonth(ctx, company, "2026-07")).srs).toEqual([]);
     const next = Number(todayBusinessDate().slice(0, 4)) + 1;
     expect((await getDsrSrMonth(ctx, company, `${next}-01`)).srs).toEqual([]);
+  });
+});
+
+describe("D160: dashboard এসআর অনুযায়ী → 👁 product table for the dashboard range", () => {
+  it("covers only the range and matches the dashboard SR row", async () => {
+    const range = { from: "2026-08-03", to: "2026-08-03" };
+    const day = await getDsrSrRange(ctx, company, range);
+    expect(day).toMatchObject(range);
+    const ranaRow = must(day.srs.find((s) => s.srId === rana));
+    // Only the 5 pieces of 08-03; 08-02 (10 issued, 2 returned) is outside the range.
+    expect(must(ranaRow.products[0])).toMatchObject({ issued: "5", returned: "0", delivered: "5" });
+    const dashboard = await getDashboardSummary(ctx, company, range);
+    expect(day.srs.map((s) => s.srId).sort()).toEqual(dashboard.bySr.map((r) => r.srId).sort());
+    for (const sr of day.srs) {
+      const row = must(dashboard.bySr.find((r) => r.srId === sr.srId));
+      expect(sr.totals.issuedValue).toBe(row.issuedValue);
+      expect(sr.totals.totalSales).toBe(row.totalSales);
+      expect(sr.totals.salesProfit).toBe(row.salesProfit);
+    }
+    const july = await getDsrSrRange(ctx, company, { from: "2026-07-01", to: "2026-07-31" });
+    expect(july.srs).toEqual([]);
   });
 });

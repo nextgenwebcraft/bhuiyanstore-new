@@ -177,6 +177,7 @@ export {
 export {
   historyDsrPageSchema,
   historyDsrSrMonthSchema,
+  historyDsrSrRangeSchema,
   historyMoneyKindGroups,
   historyMoneyPageSchema,
   historyPageQuerySchema,
@@ -190,6 +191,7 @@ export {
   historyStockPageSchema,
   type HistoryDsrPage,
   type HistoryDsrSrMonth,
+  type HistoryDsrSrRange,
   type HistoryMoneyKindGroup,
   type HistoryMoneyPage,
   type HistoryPageQuery,

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { computeMonth } from "./compute-month";
 import { damageCaseSettled, damageEventError, damageLineProgress } from "./damage-case";
-import { cashPay, checkRecovery, proposeRecovery, recoveryTotal } from "./payroll";
+import {
+  cashPay,
+  cashPayWithBonus,
+  checkRecovery,
+  payableWithBonus,
+  proposeRecovery,
+  recoveryTotal,
+} from "./payroll";
 import type { MoneyEntryInput, MonthInput } from "./types";
 
 const oneDay = (money: MoneyEntryInput[], staff: MonthInput["opening"]["staff"] = {}) =>
@@ -140,6 +147,17 @@ describe("payroll recovery (D11, D24, D25)", () => {
       { code: "exceedsOwed", bucket: "loan" },
     ]);
     expect(checkRecovery("5000", { loan: "300" }, { loan: "200" })).toEqual([]);
+  });
+
+  it("D159: the attendance bonus adds to the payable and is never recovered", () => {
+    // Salary 10,000, no absent fee, advance 12,000 owed: recovery takes the whole salary only.
+    const recovery = proposeRecovery("10000", { advance: "12000" });
+    expect(recovery.advance).toBe("10000");
+    expect(payableWithBonus("10000", "500")).toBe("10500");
+    expect(cashPayWithBonus("10000", recovery, "500")).toBe("500");
+    // With advance 2,000: 10,000 − 2,000 + 500.
+    expect(cashPayWithBonus("10000", { advance: "2000" }, "500")).toBe("8500");
+    expect(cashPayWithBonus("10000", { advance: "2000" }, "0")).toBe("8000");
   });
 });
 

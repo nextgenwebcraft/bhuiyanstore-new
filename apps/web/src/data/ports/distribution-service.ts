@@ -60,6 +60,7 @@ import type {
   ShareholderUpdateRequest,
   HistoryDsrPage,
   HistoryDsrSrMonth,
+  HistoryDsrSrRange,
   HistoryMoneyKindGroup,
   HistoryMoneyPage,
   HistoryPageQuery,
@@ -352,6 +353,12 @@ export interface DistributionService {
     month: string,
     options?: RequestOptions,
   ): Promise<HistoryDsrSrMonth>;
+  /** D160 dashboard এসআর অনুযায়ী → 👁: the same SR × product totals for a report range. */
+  getHistoryDsrSrRange(
+    companyId: string,
+    range: ReportRange,
+    options?: RequestOptions,
+  ): Promise<HistoryDsrSrRange>;
 
   /** D111: order-amount targets with progress. Requires `company.view`. */
   listOrderTargets(

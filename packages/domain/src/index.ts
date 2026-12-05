@@ -156,7 +156,9 @@ export {
 export {
   RECOVERY_ORDER,
   cashPay,
+  cashPayWithBonus,
   checkRecovery,
+  payableWithBonus,
   proposeRecovery,
   recoveryTotal,
   salaryAfterAbsence,

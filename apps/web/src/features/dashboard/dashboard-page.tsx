@@ -46,6 +46,7 @@ import { DashboardTargetStrip } from "@/features/targets/dashboard-targets";
 import { useToday } from "@/lib/today";
 import { MonthlySalesChart } from "./monthly-sales-chart";
 import { PendingHandoverDialog } from "./pending-handover-dialog";
+import { SrProductsDialog } from "./sr-products-dialog";
 import { parsePeriod, periodForRange, periodParam, periodRange, type Period } from "./period";
 
 const nonZero = (value: string) => !new Decimal(value).isZero();
@@ -371,12 +372,22 @@ export function ByDsrTable({ rows }: { rows: DsrDayRow[] }) {
   );
 }
 
-/** D154: the same columns by sheet-owner SR (the lines entered on each SR's sheets, D122). */
-export function BySrTable({ rows }: { rows: SrDayRow[] }) {
+/**
+ * D154: the same columns by sheet-owner SR (the lines entered on each SR's sheets, D122). D160:
+ * with `onView`, each row has a 👁 that opens the SR's product table.
+ */
+export function BySrTable({
+  rows,
+  onView,
+}: {
+  rows: SrDayRow[];
+  onView?: ((sr: { id: string; name: string }) => void) | undefined;
+}) {
   return (
     <SalesChainTable
       personLabel={t("money.person.sr")}
       rows={rows.map((r) => ({ ...r, id: r.srId, name: r.srName }))}
+      onView={onView}
     />
   );
 }
@@ -386,7 +397,15 @@ type SalesChainRow = Pick<
   "issuedValue" | "returnValue" | "damageSaleValue" | "commission" | "totalSales" | "salesProfit"
 > & { id: string; name: string };
 
-function SalesChainTable({ personLabel, rows }: { personLabel: string; rows: SalesChainRow[] }) {
+function SalesChainTable({
+  personLabel,
+  rows,
+  onView,
+}: {
+  personLabel: string;
+  rows: SalesChainRow[];
+  onView?: ((row: { id: string; name: string }) => void) | undefined;
+}) {
   if (rows.length === 0) return null;
   const showProfit = rows.every((r) => r.salesProfit !== undefined);
   return (
@@ -417,6 +436,11 @@ function SalesChainTable({ personLabel, rows }: { personLabel: string; rows: Sal
                 {t("dashboard.card.salesProfit")}
               </th>
             ) : null}
+            {onView ? (
+              <th scope="col" className={`${thClass} print:hidden`}>
+                <span className="sr-only">{t("dashboard.bySr.view")}</span>
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -432,6 +456,19 @@ function SalesChainTable({ personLabel, rows }: { personLabel: string; rows: Sal
               <td className={tdNum}>{money(row.commission)}</td>
               {showProfit ? (
                 <td className={`${tdNum} font-semibold`}>{money(row.salesProfit ?? "0")}</td>
+              ) : null}
+              {onView ? (
+                <td className={`${tdClass} print:hidden`}>
+                  <button
+                    type="button"
+                    aria-label={`${row.name}: ${t("dashboard.bySr.view")}`}
+                    title={t("dashboard.bySr.view")}
+                    onClick={() => onView({ id: row.id, name: row.name })}
+                    className="inline-flex size-8 items-center justify-center rounded-md border border-border bg-surface text-text-muted hover:border-border-strong hover:bg-surface-hover hover:text-text"
+                  >
+                    <Icon name="eye" className="size-4" />
+                  </button>
+                </td>
               ) : null}
             </tr>
           ))}
@@ -449,6 +486,7 @@ function SalesChainTable({ personLabel, rows }: { personLabel: string; rows: Sal
             {showProfit ? (
               <td className={tdNum}>{money(columnTotal(rows, (r) => r.salesProfit ?? "0"))}</td>
             ) : null}
+            {onView ? <td className="print:hidden" /> : null}
           </tr>
         </tfoot>
       </table>
@@ -671,6 +709,9 @@ function DashboardBody({ range }: { range: ReportRange }) {
   const canApproveHandover =
     loginRoleKind === null && permissions.includes("sale.handover_approve");
   const [pendingOpen, setPendingOpen] = useState(false);
+  // D160: the SR whose product table is open (needs sale.view, like History → ডিএসআর শিট).
+  const [srView, setSrView] = useState<{ id: string; name: string } | null>(null);
+  const canViewSr = permissions.includes("sale.view");
 
   /** Approves every pending হাতে জমা in [from, to] after a confirm. */
   const approveWithConfirm = async (from: string, to: string, message: string) => {
@@ -777,7 +818,13 @@ function DashboardBody({ range }: { range: ReportRange }) {
       ) : null}
       {d.bySr.length > 0 ? (
         <Section title={t("dashboard.section.bySr")}>
-          <BySrTable rows={d.bySr} />
+          <BySrTable rows={d.bySr} onView={canViewSr ? setSrView : undefined} />
+          <SrProductsDialog
+            companyId={company.id}
+            range={range}
+            sr={srView}
+            onClose={() => setSrView(null)}
+          />
         </Section>
       ) : null}
       <Section title={t("dashboard.section.damageLots")}>

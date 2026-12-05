@@ -173,3 +173,11 @@ export const historyDsrSrMonthSchema = z.object({
   srs: z.array(srMonthSalesSchema),
 });
 export type HistoryDsrSrMonth = z.infer<typeof historyDsrSrMonthSchema>;
+
+/** D160: the same SR × product totals for any report range (dashboard এসআর অনুযায়ী → 👁). */
+export const historyDsrSrRangeSchema = z.object({
+  from: businessDateSchema,
+  to: businessDateSchema,
+  srs: z.array(srMonthSalesSchema),
+});
+export type HistoryDsrSrRange = z.infer<typeof historyDsrSrRangeSchema>;

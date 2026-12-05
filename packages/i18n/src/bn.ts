@@ -341,6 +341,8 @@ export const bn = {
   "validation.payroll.hasPaid":
     "কয়েকজনের বেতন পরিশোধ হয়ে গেছে, তাই খসড়া মোছা যাবে না; দরকার হলে বাতিল (রিভার্স) করুন",
   "validation.payroll.notApproved": "বেতন তালিকা আগে অনুমোদন করুন",
+  "validation.payroll.bonusWithAbsent":
+    "এই মাসে অনুপস্থিতি ফি আছে, তাই হাজিরা বোনাস দেওয়া যাবে না",
   "validation.payroll.payBeforeRun": "বেতন প্রদানের তারিখ বেতন তালিকার তারিখের আগে হতে পারে না",
   "validation.damage.noBuyerLeg": "নিজেদের মজুদের ড্যামেজে ক্রেতাকে বদলি দেওয়া যায় না",
   "validation.damage.overReplacement": "ক্রেতাকে বদলি গ্রহণ করা ড্যামেজের চেয়ে বেশি হতে পারে না",
@@ -918,6 +920,7 @@ export const bn = {
   "dashboard.section.summary": "সারসংক্ষেপ",
   "dashboard.section.byDsr": "ডিএসআর অনুযায়ী",
   "dashboard.section.bySr": "এসআর অনুযায়ী",
+  "dashboard.bySr.view": "পণ্যভিত্তিক বিস্তারিত দেখুন",
   "dashboard.section.damageLots": "ড্যামেজ পণ্য",
   "dashboard.damageLots.empty": "কোনো ড্যামেজ পণ্য নেই",
   "dashboard.section.salesProfit": "বিক্রি ও লাভ",
@@ -1049,6 +1052,7 @@ export const bn = {
   "salaryHistory.col.staff": "নাম",
   "salaryHistory.col.salary": "বেতন",
   "salaryHistory.col.absent": "অনুপস্থিতি ফি",
+  "salaryHistory.col.attendanceBonus": "হাজিরা বোনাস",
   "salaryHistory.col.payable": "পাওনা বেতন",
   "salaryHistory.col.recovery": "মোট কর্তন",
   "salaryHistory.col.cashPay": "ক্যাশ পাবে",
@@ -1775,6 +1779,9 @@ export const bn = {
   "payroll.salary": "বেতন",
   "payroll.absent": "অনুপস্থিতি ফি",
   "payroll.totalAbsent": "মোট অনুপস্থিতি ফি",
+  "payroll.attendanceBonus": "হাজিরা বোনাস",
+  "payroll.attendanceBonusHint":
+    "শুধু সংখ্যা লিখুন, যেমন ৫০০। বেতনের সাথে যোগ হবে, পুরোটা নগদ দেওয়া হবে (কর্তনে যাবে না)।",
   "payroll.payNow": "পে নাউ",
   "payroll.payNow.title": "বেতন পরিশোধ",
   "payroll.payNow.hint":

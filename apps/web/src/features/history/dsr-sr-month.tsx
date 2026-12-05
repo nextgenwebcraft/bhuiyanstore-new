@@ -129,7 +129,7 @@ export function DsrSrMonthHistory({ companyId }: { companyId: string }) {
             ))}
           </ul>
           {selected ? (
-            <SrProductsTable sr={selected} month={month} />
+            <SrProductsTable sr={selected} period={formatMonth(month)} />
           ) : (
             <p className="text-sm text-text-muted">{t("history.srMonth.pick")}</p>
           )}
@@ -190,15 +190,17 @@ function QtyMoney({ pieces, amount, row }: { pieces: string; amount: string; row
 
 const totalRowClass = "border-t-2 border-border font-semibold";
 
-function SrProductsTable({ sr, month }: { sr: SrSales; month: string }) {
+/**
+ * One SR's products: কার্টন/পিস with the taka under them, totals in taka. `period` is the shown
+ * month or date range (History → ডিএসআর শিট, and the dashboard এসআর অনুযায়ী 👁 dialog, D160).
+ */
+export function SrProductsTable({ sr, period }: { sr: SrSales; period: string }) {
   const showProfit = sr.totals.salesProfit !== undefined;
   return (
     <section className="flex flex-col gap-2" aria-labelledby="sr-products-title">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="sr-products-title" className="text-base font-semibold text-text">
-          {t("history.srMonth.products")
-            .replace("{name}", sr.srName)
-            .replace("{month}", formatMonth(month))}
+          {t("history.srMonth.products").replace("{name}", sr.srName).replace("{month}", period)}
         </h2>
         <p className="text-xs text-text-muted">{t("history.srMonth.qtyHint")}</p>
       </div>
