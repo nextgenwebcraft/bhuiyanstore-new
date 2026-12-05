@@ -568,6 +568,14 @@ describe("Phase G: payroll runs", () => {
 
   it("D75: Pay Now pays one person after the absent fee and keeps them through the draft", async () => {
     const absent = await money("2026-09-10", "staffAbsent", "500", id.selim);
+    // বিবরণী lists the absent fee (it moves no balance; the staff run used to leave it out).
+    const absentLine = must(
+      (
+        await getStaffStatement(ctx, company, id.selim, { from: "2026-09-10", to: "2026-09-10" })
+      ).lines.find((l) => l.kind === "staffAbsent"),
+    );
+    expect(absentLine.amount).toBe("500");
+    expect(Object.values(absentLine.change).every((v) => v === "0")).toBe(true);
     const proposal = await savePayrollRun(ctx, company, "2026-09", {
       version: 0,
       date: "2026-09-30",
@@ -674,6 +682,77 @@ describe("Phase G: payroll runs", () => {
       salaryPayable: "0",
     });
     await reverseMoneyEntry(ctx, company, absent.id);
+  });
+
+  it("D159: Pay Now adds হাজিরা বোনাস to the salary, paid in cash, only with no absent fee", async () => {
+    const proposal = await savePayrollRun(ctx, company, "2026-09", {
+      version: 0,
+      date: "2026-09-30",
+      lines: lines(),
+    });
+    // With an absent fee that month the bonus is refused.
+    const absent = await money("2026-09-12", "staffAbsent", "200", id.selim);
+    await expectField(
+      payrollCommand(ctx, company, "2026-09", "payStaff", {
+        version: proposal.version,
+        payDate: "2026-09-30",
+        staffId: id.selim,
+        attendanceBonus: "500",
+      }),
+      "attendanceBonus",
+      "validation.payroll.bonusWithAbsent",
+    );
+    await reverseMoneyEntry(ctx, company, absent.id);
+
+    // Salary 10,500, recovery 3,500 (capped at the salary, never the bonus), bonus 500.
+    const paid = await payrollCommand(ctx, company, "2026-09", "payStaff", {
+      version: proposal.version,
+      payDate: "2026-09-30",
+      staffId: id.selim,
+      attendanceBonus: "500",
+    });
+    expect(lineOf(paid, id.selim)).toMatchObject({
+      salary: "10500",
+      absent: "0.00",
+      attendanceBonus: "500",
+      recoveryTotal: "3500",
+      cashPay: "7500",
+      paid: true,
+    });
+    expect((await closingOn("2026-09-30")).closing.staff[id.selim]).toMatchObject({
+      advance: "0",
+      loan: "0",
+      shortage: "0",
+      salaryPayable: "0",
+    });
+    // The bonus leaves our cash with the salary.
+    expect((await getDayView(ctx, company, "2026-09-30")).money.cashOut).toBe("7500");
+
+    const history = await listSalaryHistory(ctx, company, { year: "2026", month: "2026-09" });
+    expect(must(history.rows.find((r) => r.staffId === id.selim))).toMatchObject({
+      salary: "10500.00",
+      absent: "0.00",
+      attendanceBonus: "500.00",
+      payable: "11000.00",
+      recoveryTotal: "3500.00",
+      cashPay: "7500.00",
+      cashPaid: "7500.00",
+    });
+    expect(history.totals.attendanceBonus).toBe("500.00");
+    // মাসিক সারসংক্ষেপ books the bonus as salary khoroch.
+    const summary = await getMonthlySummary(ctx, company, "2026-09");
+    expect(
+      must(summary.roles.flatMap((r) => r.staff).find((x) => x.staffId === id.selim)).salary,
+    ).toBe("11000.00");
+
+    const reversed = await payrollCommand(ctx, company, "2026-09", "reverse", {
+      version: paid.version,
+    });
+    expect(reversed.status).toBe("none");
+    expect((await closingOn("2026-09-30")).closing.staff[id.selim]).toMatchObject({
+      advance: "2000",
+      salaryPayable: "0",
+    });
   });
 });
 

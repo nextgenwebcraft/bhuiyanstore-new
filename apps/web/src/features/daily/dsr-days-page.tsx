@@ -452,6 +452,8 @@ function CashCheck({
   expenses,
   operatingCost,
   staffMoney,
+  dsrMoney,
+  srMoney,
   handedOver,
   locked,
   onHandedOver,
@@ -464,6 +466,13 @@ function CashCheck({
   expenses: string;
   operatingCost: string;
   staffMoney: string;
+  /**
+   * ডিএসআরের অগ্রিম ও শর্ট (DSRs and staff on the sheet, signed as cash: advance/short −,
+   * repayment +). Owner 2026-12-06: shown inside the ডিএসআরের খরচ row, not as its own row.
+   */
+  dsrMoney: string;
+  /** এসআর অগ্রিম ও শর্ট on the open SR. staffMoney = dsrMoney + srMoney. */
+  srMoney: string;
   handedOver: string;
   locked: boolean;
   onHandedOver: (value: string) => void;
@@ -480,6 +489,8 @@ function CashCheck({
     handedOver: handed,
   });
   const diff = settlement.difference;
+  // Display only: ডিএসআরের খরচ = cost paid + DSR advance/short − repayment; জমা হওয়ার কথা is unchanged.
+  const dsrOut = toDecimal(expenses).sub(dsrMoney).toString();
   return (
     <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
       <h3 className="font-semibold">{t("dsr.cash.title")}</h3>
@@ -490,9 +501,9 @@ function CashCheck({
             ["dsr.profit.damaged", damage],
             ["dsr.cash.dueGiven", dueGiven],
             ["dsr.cash.dueCollected", dueCollected],
-            ["dsr.cash.expenses", expenses],
+            ["dsr.cash.expenses", dsrOut],
             ["dsr.cash.operating", operatingCost],
-            ["dsr.cash.staffMoney", staffMoney],
+            ["srCash.title", srMoney],
             ["dsr.cash.expected", settlement.expected],
           ] as const
         ).map(([key, value]) => (

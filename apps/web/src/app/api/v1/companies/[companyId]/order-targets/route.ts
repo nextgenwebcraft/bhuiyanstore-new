@@ -7,7 +7,8 @@ export async function GET(request: Request, { params }: Params) {
   const { companyId } = await params;
   const query = new URL(request.url).searchParams;
   const dashboardOnly = query.get("dashboardOnly") === "1" || query.get("dashboardOnly") === "true";
-  return handle(request, (ctx) => listOrderTargets(ctx, companyId, { dashboardOnly }));
+  const ended = query.get("ended") === "1" || query.get("ended") === "true";
+  return handle(request, (ctx) => listOrderTargets(ctx, companyId, { dashboardOnly, ended }));
 }
 
 export async function POST(request: Request, { params }: Params) {

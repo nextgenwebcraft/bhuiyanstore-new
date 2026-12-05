@@ -341,6 +341,8 @@ export const bn = {
   "validation.payroll.hasPaid":
     "কয়েকজনের বেতন পরিশোধ হয়ে গেছে, তাই খসড়া মোছা যাবে না; দরকার হলে বাতিল (রিভার্স) করুন",
   "validation.payroll.notApproved": "বেতন তালিকা আগে অনুমোদন করুন",
+  "validation.payroll.bonusWithAbsent":
+    "এই মাসে অনুপস্থিতি ফি আছে, তাই হাজিরা বোনাস দেওয়া যাবে না",
   "validation.payroll.payBeforeRun": "বেতন প্রদানের তারিখ বেতন তালিকার তারিখের আগে হতে পারে না",
   "validation.damage.noBuyerLeg": "নিজেদের মজুদের ড্যামেজে ক্রেতাকে বদলি দেওয়া যায় না",
   "validation.damage.overReplacement": "ক্রেতাকে বদলি গ্রহণ করা ড্যামেজের চেয়ে বেশি হতে পারে না",
@@ -415,6 +417,14 @@ export const bn = {
   "history.orderPayment.hint":
     "শুধু নগদ বা চেক বদলাবে। অর্ডারের মাল ও পরিমাণ অপরিবর্তিত থাকবে; চেক হলে ওই চেকের বিলে যাবে, নগদ হলে কোম্পানিতে জমায় ফিরে আসবে।",
   "validation.history.pageSize": "পৃষ্ঠার আকার ২৫, ৫০ বা ১০০ হতে হবে",
+  "history.srMonth.description":
+    "মাস বেছে নিন, তারপর এসআর-এর নামে চাপ দিন: ওই মাসে তার পোস্ট করা শিটের প্রতিটি পণ্যের হিসাব নিচে দেখাবে।",
+  "history.srMonth.month": "মাস",
+  "history.srMonth.empty": "এই মাসে কোনো পোস্ট করা শিট নেই।",
+  "history.srMonth.pick": "পণ্যভিত্তিক হিসাব দেখতে উপরে একজন এসআর বেছে নিন।",
+  "history.srMonth.products": "{name} — {month}",
+  "history.srMonth.productCount": "{count}টি পণ্য",
+  "history.srMonth.qtyHint": "উপরে কার্টন/পিস, নিচে টাকা।",
   "validation.history.unknownGroup": "অজানা হিস্ট্রি গ্রুপ",
   "nav.master": "মাস্টার প্যানেল",
   "nav.master.dashboard": "মাস্টার প্যানেল",
@@ -806,7 +816,7 @@ export const bn = {
   "nav.masters.staff": "এসআর / ডিএসআর",
   "nav.masters.lists": "তালিকা ও সেটিংস",
   "target.description":
-    "সব অর্ডার = টাকার লক্ষ্য; পণ্য অনুযায়ী = কার্টনের লক্ষ্য (একক বা একাধিক পণ্য একসাথে)। অগ্রগতি পোস্ট করা অর্ডার থেকে আসে; ড্যাশবোর্ডে সর্বোচ্চ দুটি টার্গেট দেখানো যায়।",
+    "সব অর্ডার = টাকার লক্ষ্য; পণ্য অনুযায়ী = কার্টনের লক্ষ্য (একক বা একাধিক পণ্য একসাথে)। অগ্রগতি শুধু শুরু থেকে শেষ তারিখের মধ্যের পোস্ট করা অর্ডার থেকে আসে; ড্যাশবোর্ডে সর্বোচ্চ দুটি টার্গেট দেখানো যায়। শেষ তারিখ পার হলে টার্গেট হিস্ট্রি → টার্গেট-এ চলে যায়।",
   "target.create": "নতুন টার্গেট",
   "target.empty": "এখনো কোনো অর্ডার টার্গেট নেই।",
   "target.emptyHint": "লক্ষ্য যোগ করে অগ্রগতি দেখুন।",
@@ -838,6 +848,13 @@ export const bn = {
   "target.delete.hint": "“{name}” টার্গেটটি স্থায়ীভাবে মুছে যাবে।",
   "target.history.description": "অর্ডার টার্গেটের সব পরিবর্তন: তৈরি, সম্পাদনা ও আর্কাইভ।",
   "target.history.empty": "এখনো কোনো টার্গেটের ইতিহাস নেই।",
+  "target.history.ended": "শেষ হওয়া টার্গেট",
+  "target.history.endedHint":
+    "মেয়াদ শেষ বা আর্কাইভ করা টার্গেট। অর্জিত হিসাব শুধু শুরু থেকে শেষ তারিখের মধ্যের অর্ডার থেকে।",
+  "target.history.endedEmpty": "এখনো কোনো টার্গেট শেষ হয়নি।",
+  "target.history.changes": "পরিবর্তনের তালিকা",
+  "target.history.state.expired": "মেয়াদ শেষ",
+  "target.history.state.archived": "আর্কাইভ করা",
   "target.history.when": "তারিখ",
   "target.history.action": "ক্রিয়া",
   "target.history.target": "টার্গেট",
@@ -866,6 +883,8 @@ export const bn = {
   "validation.target.unknownProduct": "পণ্য পাওয়া যায়নি বা বন্ধ আছে",
   "validation.target.unknown": "টার্গেট পাওয়া যায়নি",
   "validation.target.archived": "এই টার্গেট আর্কাইভ করা আছে",
+  "validation.target.ended": "এই টার্গেটের মেয়াদ শেষ; দরকার হলে নতুন টার্গেট যোগ করুন",
+  "validation.target.endPast": "শেষ তারিখ আজকের আগে হতে পারে না",
   "nav.administration": "প্রশাসন",
   "nav.administration.companies": "কোম্পানি সেটিংস",
   "nav.administration.modules": "মডিউল",
@@ -901,6 +920,7 @@ export const bn = {
   "dashboard.section.summary": "সারসংক্ষেপ",
   "dashboard.section.byDsr": "ডিএসআর অনুযায়ী",
   "dashboard.section.bySr": "এসআর অনুযায়ী",
+  "dashboard.bySr.view": "পণ্যভিত্তিক বিস্তারিত দেখুন",
   "dashboard.section.damageLots": "ড্যামেজ পণ্য",
   "dashboard.damageLots.empty": "কোনো ড্যামেজ পণ্য নেই",
   "dashboard.section.salesProfit": "বিক্রি ও লাভ",
@@ -1032,6 +1052,7 @@ export const bn = {
   "salaryHistory.col.staff": "নাম",
   "salaryHistory.col.salary": "বেতন",
   "salaryHistory.col.absent": "অনুপস্থিতি ফি",
+  "salaryHistory.col.attendanceBonus": "হাজিরা বোনাস",
   "salaryHistory.col.payable": "পাওনা বেতন",
   "salaryHistory.col.recovery": "মোট কর্তন",
   "salaryHistory.col.cashPay": "ক্যাশ পাবে",
@@ -1617,9 +1638,10 @@ export const bn = {
   "dsr.cash.shortList": "আজকের শর্ট",
   "dsr.cash.shortListHint": "জমা হওয়ার কথার চেয়ে কম হাতে দিলে এই শর্ট। এটি শুধু দেখার জন্য।",
   "dsr.cash.shortTotal": "মোট শর্ট",
-  "dsr.cash.staffMoney": "SR অগ্রিম ও শর্ট",
   "dsr.cash.operating": "অপারেটিং খরচ",
   "staffCash.title": "ডিএসআরের অগ্রিম ও শর্ট",
+  "staffCash.deleteConfirm":
+    "এন্ট্রিটি মুছে যাবে: কর্মীর ব্যালান্স ও দিনের হিসাব থেকে বাদ যাবে (বাতিল হিসেবে রেকর্ড থাকবে)।",
   "staffCash.dsr": "ডিএসআর",
   "staffCash.dsrEmpty": "এই নামে ডিএসআর নেই",
   "staffCash.personEmpty": "এই নামে কর্মী নেই",
@@ -1757,6 +1779,9 @@ export const bn = {
   "payroll.salary": "বেতন",
   "payroll.absent": "অনুপস্থিতি ফি",
   "payroll.totalAbsent": "মোট অনুপস্থিতি ফি",
+  "payroll.attendanceBonus": "হাজিরা বোনাস",
+  "payroll.attendanceBonusHint":
+    "শুধু সংখ্যা লিখুন, যেমন ৫০০। বেতনের সাথে যোগ হবে, পুরোটা নগদ দেওয়া হবে (কর্তনে যাবে না)।",
   "payroll.payNow": "পে নাউ",
   "payroll.payNow.title": "বেতন পরিশোধ",
   "payroll.payNow.hint":

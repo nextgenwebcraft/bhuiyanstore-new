@@ -24,8 +24,12 @@ import { plain } from "./numeric";
 
 type Db = AppContext["db"] | Tx;
 
+/**
+ * Kinds that move a staff balance, plus the absent fee: it moves none (payroll takes it off the
+ * salary) but the engine lists it on the person's বিবরণী (D75), so it must be fed in too.
+ */
 const STAFF_KINDS = (Object.keys(MONEY_KIND_EFFECTS) as MoneyEntryInput["kind"][]).filter(
-  (kind) => MONEY_KIND_EFFECTS[kind].staff !== undefined,
+  (kind) => MONEY_KIND_EFFECTS[kind].staff !== undefined || kind === "staffAbsent",
 );
 
 export type StaffRun = { cutoffDate: string; from: string; to: string; output: MonthOutput };

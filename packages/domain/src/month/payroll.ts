@@ -67,3 +67,20 @@ export function checkRecovery(
   }
   return issues;
 }
+
+/**
+ * D159: হাজিরা বোনাস. It is added to the month's payable salary (salary − absent fee) but is never
+ * taken for recovery, so it always reaches the person's hand as cash.
+ */
+export function payableWithBonus(net: DecimalInput, bonus: DecimalInput): string {
+  return nonNegative(net).add(nonNegative(bonus)).toString();
+}
+
+/** D159: ক্যাশ পাবে with the attendance bonus = (net − recovery, never negative) + bonus. */
+export function cashPayWithBonus(
+  net: DecimalInput,
+  recovery: Partial<Record<OwedBucket, DecimalInput>>,
+  bonus: DecimalInput,
+): string {
+  return toDecimal(cashPay(net, recovery)).add(nonNegative(bonus)).toString();
+}

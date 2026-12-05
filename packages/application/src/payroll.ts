@@ -10,7 +10,9 @@ import {
 import type { Prisma } from "@bsd/database";
 import {
   cashPay,
+  cashPayWithBonus,
   checkRecovery,
+  payableWithBonus,
   proposeRecovery,
   recoveryTotal,
   roundSettlement,
@@ -187,13 +189,15 @@ function line(input: {
   recovery: Owed;
   reason: string;
   paid: boolean;
+  /** D159: 0 until Pay Now posts one. */
+  attendanceBonus: string;
 }) {
   const net = salaryAfterAbsence(input.salary, input.absent);
   return {
     ...input,
     proposed: proposeRecovery(net, input.owed),
     recoveryTotal: recoveryTotal(input.recovery),
-    cashPay: cashPay(net, input.recovery),
+    cashPay: cashPayWithBonus(net, input.recovery, input.attendanceBonus),
   };
 }
 
@@ -249,8 +253,14 @@ async function viewOf(
       const personOwed = snapshot ?? owed.get(l.staffId) ?? ZERO_OWED;
       const salary = plain(l.salary);
       const done = posted.get(l.staffId);
+      const bonus = plain(l.attendanceBonus);
+      // D159: accrual = salary − absent + bonus; the absent fee is derived from it.
       const personAbsent = snapshot
-        ? roundSettlement(toDecimal(salary).sub(toDecimal(done?.accrual ?? "0")))
+        ? roundSettlement(
+            toDecimal(salary)
+              .add(bonus)
+              .sub(toDecimal(done?.accrual ?? "0")),
+          )
         : (absent.get(l.staffId) ?? "0");
       const net = salaryAfterAbsence(salary, personAbsent);
       const roleName = (
@@ -266,6 +276,7 @@ async function viewOf(
         recovery:
           live && !l.override && !snapshot ? proposeRecovery(net, personOwed) : recoveryOf(l),
         reason: l.reason,
+        attendanceBonus: bonus,
         paid:
           row.status === "paid" ||
           (snapshot !== null && (row.status === "draft" || done?.paid === true)),
@@ -285,6 +296,7 @@ async function viewOf(
         recovery: proposeRecovery(salaryAfterAbsence(p.salary, personAbsent), personOwed),
         reason: "",
         paid: false,
+        attendanceBonus: "0",
       });
     });
   }
@@ -523,20 +535,25 @@ export async function payrollCommand(
         reference: `payroll ${month}`,
         createdById: ctx.actor.userId,
       });
-      /** Posts salary − absent and the recovery, and freezes what the person owed. */
+      /**
+       * Posts salary − absent (+ the D159 attendance bonus) and the recovery, and freezes what the
+       * person owed. The recovery is capped at salary − absent: the bonus is always paid in cash.
+       */
       const postSalary = async (
         index: number,
         l: RunRow["lines"][number],
         net: string,
         personOwed: Owed,
         onDate: string,
+        bonus = "0",
       ) => {
         const recovery = l.override ? recoveryOf(l) : proposeRecovery(net, personOwed);
         const error = recoveryIssues(index, net, personOwed, recovery);
         if (error) throw error;
         const total = recoveryTotal(recovery);
-        if (toDecimal(net).gt(0)) {
-          await tx.moneyEntry.create({ data: entry("salaryAccrual", l.staffId, net, onDate) });
+        const payable = payableWithBonus(net, bonus);
+        if (toDecimal(payable).gt(0)) {
+          await tx.moneyEntry.create({ data: entry("salaryAccrual", l.staffId, payable, onDate) });
         }
         if (toDecimal(total).gt(0)) {
           await tx.moneyEntry.create({
@@ -557,9 +574,10 @@ export async function payrollCommand(
             owedAdvance: personOwed.advance,
             owedLoan: personOwed.loan,
             owedShortage: personOwed.shortage,
+            attendanceBonus: bonus,
           },
         });
-        return cashPay(net, recovery);
+        return cashPayWithBonus(net, recovery, bonus);
       };
 
       if (action === "discard") {
@@ -629,9 +647,14 @@ export async function payrollCommand(
         await postingGuard(tx, companyId, onDate);
         if (payDate !== onDate) await postingGuard(tx, companyId, payDate);
         const absent = (await absentFees(tx, companyId, month)).get(l.staffId) ?? "0";
+        const bonus = request.attendanceBonus ?? "0";
+        // D159: হাজিরা বোনাস only for a month without any absent fee.
+        if (toDecimal(bonus).gt(0) && toDecimal(absent).gt(0)) {
+          throw invalid("attendanceBonus", "validation.payroll.bonusWithAbsent");
+        }
         const net = salaryAfterAbsence(plain(l.salary), absent);
         const owed = (await owedOn(tx, access, onDate)).get(l.staffId) ?? ZERO_OWED;
-        const amount = await postSalary(index, l, net, owed, onDate);
+        const amount = await postSalary(index, l, net, owed, onDate, bonus);
         if (toDecimal(amount).gt(0)) {
           await tx.moneyEntry.create({ data: entry("salaryPaid", l.staffId, amount, payDate) });
         }

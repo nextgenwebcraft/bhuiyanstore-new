@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { dsrDaySchema, moneyEntrySchema, stockEntryKinds, stockEntrySchema } from "./daily";
+import { monthSchema } from "./month";
 import { businessDateSchema, decimalStringSchema, idSchema } from "./primitives";
 
 /** Status filter on History lists. `all` = no status filter. */
@@ -128,3 +129,55 @@ export const historyMoneyKindGroups = {
 } as const;
 
 export type HistoryMoneyKindGroup = keyof typeof historyMoneyKindGroups;
+
+/** D157 History → ডিএসআর শিট: the taka columns of one SR (row or total). */
+const srSalesMoneySchema = z.object({
+  issuedValue: decimalStringSchema,
+  returnValue: decimalStringSchema,
+  /** মোট বিক্রি = সামারি − ফেরত (taka), as on the dashboard SR table (D154). */
+  totalSales: decimalStringSchema,
+  damageSaleValue: decimalStringSchema,
+  commission: decimalStringSchema,
+  /** Present only with `inventory.cost_view` + `report.profit_view`. */
+  salesProfit: decimalStringSchema.optional(),
+});
+
+/** D157: one product on one SR's posted sheets over the month; quantities are pieces. */
+export const srMonthProductSchema = srSalesMoneySchema.extend({
+  productId: idSchema,
+  productName: z.string(),
+  sku: z.string(),
+  piecesPerCarton: decimalStringSchema,
+  issued: decimalStringSchema,
+  returned: decimalStringSchema,
+  /** সামারি − ফেরত (pieces). */
+  delivered: decimalStringSchema,
+  damaged: decimalStringSchema,
+});
+export type SrMonthProduct = z.infer<typeof srMonthProductSchema>;
+
+export const srMonthSalesSchema = z.object({
+  srId: idSchema,
+  srName: z.string(),
+  /** Σ of `products` (taka only; pieces of different products do not add up). */
+  totals: srSalesMoneySchema,
+  products: z.array(srMonthProductSchema),
+});
+export type SrMonthSales = z.infer<typeof srMonthSalesSchema>;
+
+/** D157 History → ডিএসআর শিট for one calendar month (posted sheets only). */
+export const historyDsrSrMonthSchema = z.object({
+  month: monthSchema,
+  from: businessDateSchema,
+  to: businessDateSchema,
+  srs: z.array(srMonthSalesSchema),
+});
+export type HistoryDsrSrMonth = z.infer<typeof historyDsrSrMonthSchema>;
+
+/** D160: the same SR × product totals for any report range (dashboard এসআর অনুযায়ী → 👁). */
+export const historyDsrSrRangeSchema = z.object({
+  from: businessDateSchema,
+  to: businessDateSchema,
+  srs: z.array(srMonthSalesSchema),
+});
+export type HistoryDsrSrRange = z.infer<typeof historyDsrSrRangeSchema>;

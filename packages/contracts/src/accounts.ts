@@ -82,7 +82,9 @@ export const payrollLineSchema = z.object({
   proposed: owedSchema,
   recovery: owedSchema,
   recoveryTotal: money,
-  /** Cash Pabe (D25): salary − absent − recovery, never negative. */
+  /** D159 হাজিরা বোনাস given at Pay Now (0 otherwise); added to the payable, never recovered. */
+  attendanceBonus: money,
+  /** Cash Pabe (D25): salary − absent − recovery (never negative) + attendance bonus. */
   cashPay: money,
   reason: z.string(),
   /** D75: this person's salary is posted and paid (Pay Now, or the whole run paid). */
@@ -132,5 +134,10 @@ export const payrollTransitionRequestSchema = z.object({
   payDate: businessDateSchema.nullable().default(null),
   /** The person `payStaff` pays. */
   staffId: idSchema.nullable().default(null),
+  /**
+   * D159 হাজিরা বোনাস for `payStaff`: only when the person has no absent fee that month; added to
+   * their salary and paid in cash. Ignored by the other actions.
+   */
+  attendanceBonus: amountSchema.nullable().default(null),
 });
 export type PayrollTransitionRequest = z.input<typeof payrollTransitionRequestSchema>;

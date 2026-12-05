@@ -1,7 +1,6 @@
 "use client";
 
 import type {
-  DsrDay,
   HistoryMoneyKindGroup,
   HistoryStatusFilter,
   HistoryStockDateSummary,
@@ -11,7 +10,7 @@ import type {
   OrderPaymentMethod,
 } from "@bsd/contracts";
 import { historyStatusFilters, historyStockDateCardGroups } from "@bsd/contracts";
-import { sumQuantities, toDecimal } from "@bsd/domain";
+import { toDecimal } from "@bsd/domain";
 import { formatShortDate, t, toBengaliDigits, type TranslationKey } from "@bsd/i18n";
 import { useState, type MouseEvent } from "react";
 import { Button } from "@/components/button";
@@ -38,8 +37,6 @@ import { TableSummary } from "@/components/table-summary";
 import { describeError } from "@/data/ports/service-error";
 import {
   useCorrectOrderPayment,
-  useDsrDayCommand,
-  useHistoryDsrDays,
   useHistoryMoneyEntries,
   useHistoryStockDateSummaries,
   useHistoryStockEntries,
@@ -48,6 +45,7 @@ import {
 } from "@/data/queries";
 import { OrderPaymentMethod as OrderPaymentMethodFields } from "@/features/daily/order-payment-method";
 import { NavGate } from "@/features/shell/nav-gate";
+import { DsrSrMonthHistory } from "./dsr-sr-month";
 import { useCurrentWorkspace } from "@/features/shell/workspace-context";
 
 type StockTab = {
@@ -845,88 +843,6 @@ function MoneyHistory({ companyId, group }: { companyId: string; group: HistoryM
   );
 }
 
-function DsrHistory({ companyId }: { companyId: string }) {
-  const { permissions } = useCurrentWorkspace();
-  const { page, setPage, pageSize, date, dateValue, changeDate, status, changeStatus } =
-    useHistoryFilters();
-  const list = useHistoryDsrDays(companyId, page, pageSize, date, status);
-  const command = useDsrDayCommand(companyId);
-  const canDelete = permissions.includes("sale.reverse");
-
-  return (
-    <div className="flex flex-col gap-3">
-      <HistoryFilters
-        date={dateValue}
-        onDate={changeDate}
-        status={status}
-        onStatus={changeStatus}
-      />
-      {list.isPending ? (
-        <TableSkeleton rows={8} />
-      ) : list.isError ? (
-        <QueryError error={list.error} onRetry={() => void list.refetch()} />
-      ) : list.data.items.length === 0 ? (
-        <EmptyListNote textKey="history.empty" />
-      ) : (
-        <TableScroller>
-          <table className={tableClass}>
-            <thead className={theadClass}>
-              <tr>
-                <th scope="col" className={thClass}>
-                  {t("common.date")}
-                </th>
-                <th scope="col" className={thClass}>
-                  {t("staff.person")}
-                </th>
-                <th scope="col" className={thNum}>
-                  {t("dsr.sheet.issued")}
-                </th>
-                <th scope="col" className={thClass}>
-                  {t("common.status")}
-                </th>
-                <th scope="col" className={thClass}>
-                  <span className="sr-only">{t("history.delete")}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.data.items.map((sheet: DsrDay) => {
-                const issued = sumQuantities(sheet.lines.map((l) => l.issued));
-                return (
-                  <tr key={sheet.id} className="border-t border-border">
-                    <td className={tdClass}>{formatShortDate(sheet.date)}</td>
-                    <td className={tdClass}>{sheet.staffName}</td>
-                    <td className={tdNum}>{toBengaliDigits(issued)}</td>
-                    <td className={tdClass}>
-                      <StatusChip status={sheet.status} />
-                    </td>
-                    <td className={tdClass}>
-                      <DeleteAction
-                        label={`${sheet.staffName} ${formatShortDate(sheet.date)}`}
-                        canDelete={canDelete && sheet.status === "posted"}
-                        onDelete={() =>
-                          command.mutateAsync({
-                            action: "reverse",
-                            dayId: sheet.id,
-                            version: sheet.version,
-                          })
-                        }
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </TableScroller>
-      )}
-      {list.data ? (
-        <Pager page={page} pageSize={pageSize} total={list.data.total} onPage={setPage} />
-      ) : null}
-    </div>
-  );
-}
-
 export type HistoryTabId = keyof typeof HISTORY_TABS;
 
 /** Pass a tab id string from the route (server→client); resolve the tab on the client. */
@@ -945,7 +861,7 @@ export function HistoryPage({ tabId }: { tabId: HistoryTabId }) {
         ) : tab.kind === "money" ? (
           <MoneyHistory companyId={company.id} group={tab.group} />
         ) : (
-          <DsrHistory companyId={company.id} />
+          <DsrSrMonthHistory companyId={company.id} />
         )}
       </div>
     </NavGate>
