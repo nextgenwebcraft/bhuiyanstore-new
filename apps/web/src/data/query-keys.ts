@@ -98,6 +98,8 @@ export const queryKeys = {
     productId: string,
     page: number,
     pageSize: number,
+    from: string,
+    to: string,
   ) =>
     [
       ...companyResource(actorId, companyId, resourceIds.ledger),
@@ -105,6 +107,8 @@ export const queryKeys = {
       productId,
       page,
       pageSize,
+      from,
+      to,
     ] as const,
   batchHistory: (
     actorId: string,

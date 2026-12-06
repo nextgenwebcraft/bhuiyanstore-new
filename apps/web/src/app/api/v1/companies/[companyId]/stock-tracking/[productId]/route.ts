@@ -10,6 +10,8 @@ export async function GET(request: Request, { params }: Params) {
     getStockTrackingProduct(ctx, companyId, productId, {
       page: url.searchParams.get("page"),
       pageSize: url.searchParams.get("pageSize"),
+      from: url.searchParams.get("from"),
+      to: url.searchParams.get("to"),
     }),
   );
 }

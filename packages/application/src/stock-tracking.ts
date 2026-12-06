@@ -1,4 +1,5 @@
 import {
+  businessDateSchema,
   stockTrackingProductDetailSchema,
   stockTrackingProductListSchema,
   type StockTrackingDay,
@@ -9,7 +10,7 @@ import { toDecimal, todayBusinessDate, type ProductDayResult } from "@bsd/domain
 import { requirePermission } from "./access";
 import type { AppContext } from "./context";
 import { invalid } from "./errors";
-import { liveOpening, namesFor, runLedger } from "./ledger";
+import { liveOpening, namesFor, runLedger, runLedgerMonths } from "./ledger";
 
 const DEFAULT_PAGE_SIZE = 24;
 const MAX_PAGE_SIZE = 100;
@@ -22,10 +23,26 @@ function pageQuery(input: unknown): { page: number; pageSize: number; q: string 
   const page = Math.max(1, Number.parseInt(String(raw.page ?? "1"), 10) || 1);
   const pageSize = Math.min(
     MAX_PAGE_SIZE,
-    Math.max(1, Number.parseInt(String(raw.pageSize ?? String(DEFAULT_PAGE_SIZE)), 10) || DEFAULT_PAGE_SIZE),
+    Math.max(
+      1,
+      Number.parseInt(String(raw.pageSize ?? String(DEFAULT_PAGE_SIZE)), 10) || DEFAULT_PAGE_SIZE,
+    ),
   );
   const q = typeof raw.q === "string" ? raw.q.trim() : "";
   return { page, pageSize, q };
+}
+
+/** Optional inclusive `from` / `to` business dates; anything malformed counts as unset. */
+function dateRangeQuery(input: unknown): { from: string | null; to: string | null } {
+  const raw = input && typeof input === "object" ? (input as { from?: unknown; to?: unknown }) : {};
+  const date = (value: unknown) => {
+    const parsed = businessDateSchema.safeParse(value);
+    return parsed.success ? parsed.data : null;
+  };
+  const from = date(raw.from);
+  const to = date(raw.to);
+  if (from && to && from > to) throw invalid("to", "validation.period.endBeforeStart");
+  return { from, to };
 }
 
 /** Name / SKU search: every whitespace-separated term must appear in name or sku. */
@@ -125,18 +142,17 @@ export async function getStockTrackingProduct(
 ): Promise<StockTrackingProductDetail> {
   const access = await requirePermission(ctx, companyId, "inventory.view");
   const { page, pageSize } = pageQuery(query);
+  const { from, to } = dateRangeQuery(query);
   const asOf = todayBusinessDate();
   const active = await liveOpening(ctx.db, companyId);
-  const [run, names] = await Promise.all([
-    runLedger(ctx.db, access, asOf, active),
+  const [runs, names] = await Promise.all([
+    runLedgerMonths(ctx.db, access, asOf, active),
     namesFor(ctx.db, access, asOf),
   ]);
   const product = names.products.find((p) => p.id === productId);
   if (!product) throw invalid("productId", "validation.product.unknown");
 
-  const openingPieces = toDecimal(
-    active?.opening.products[productId]?.stock ?? "0",
-  ).toString();
+  const openingPieces = toDecimal(active?.opening.products[productId]?.stock ?? "0").toString();
   const openingDue = toDecimal(
     active?.opening.products[productId]?.dueFromCompany ?? "0",
   ).toString();
@@ -148,23 +164,28 @@ export async function getStockTrackingProduct(
     });
   }
 
+  // Every month from the cutoff to today, oldest first; the range filter is applied afterwards so
+  // each row's opening stock still carries over from the days before the range.
   let prev = openingPieces;
-  for (const day of run?.output.days ?? []) {
-    const p = day.products.find((x) => x.productId === productId);
-    if (!p) {
-      // no product row that day — stock unchanged
-      continue;
-    }
-    if (!hasMovement(p) && toDecimal(p.stock).eq(prev)) {
+  for (const run of runs ?? []) {
+    for (const day of run.output.days) {
+      const p = day.products.find((x) => x.productId === productId);
+      if (!p) {
+        // no product row that day — stock unchanged
+        continue;
+      }
+      if (!hasMovement(p) && toDecimal(p.stock).eq(prev)) {
+        prev = p.stock;
+        continue;
+      }
+      days.push(dayRow(day.date, prev, p, false));
       prev = p.stock;
-      continue;
     }
-    days.push(dayRow(day.date, prev, p, false));
-    prev = p.stock;
   }
 
-  const closing = run?.output.closing.products[productId];
-  const total = days.length;
+  const closing = runs?.at(-1)?.output.closing.products[productId];
+  const visible = days.filter((day) => (!from || day.date >= from) && (!to || day.date <= to));
+  const total = visible.length;
   const start = (page - 1) * pageSize;
   return stockTrackingProductDetailSchema.parse({
     asOf,
@@ -178,6 +199,6 @@ export async function getStockTrackingProduct(
     page,
     pageSize,
     total,
-    days: days.slice(start, start + pageSize),
+    days: visible.slice(start, start + pageSize),
   });
 }

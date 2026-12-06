@@ -320,6 +320,8 @@ export function createHttpService(onUnauthenticated: () => void): HttpDistributi
       const params = new URLSearchParams();
       if (query?.page) params.set("page", String(query.page));
       if (query?.pageSize) params.set("pageSize", String(query.pageSize));
+      if (query?.from) params.set("from", query.from);
+      if (query?.to) params.set("to", query.to);
       const qs = params.toString();
       return request(
         stockTrackingProductDetailSchema,

@@ -513,6 +513,50 @@ export async function runLedger(
 }
 
 /**
+ * Every month's engine run from the cutoff month through the month containing `to` (the last
+ * run ends at `to`). Month openings chain exactly like `runLedger`: a closed month hands over its
+ * stored snapshot, an open one its recalculated closing. Closed months are still recalculated
+ * here because only their closing — not their days — is stored. Returns null before the cutoff
+ * date is saved or for a date before the cutoff.
+ */
+export async function runLedgerMonths(
+  db: Db,
+  access: CompanyAccess,
+  to: string,
+  known?: ActiveOpening | null,
+): Promise<LedgerRun[] | null> {
+  const companyId = access.company.id;
+  const tenantId = access.company.tenantId;
+  const active = known === undefined ? await liveOpening(db, companyId) : known;
+  if (!active || to < active.cutoffDate) return null;
+
+  const closes = await db.monthClose.findMany({
+    where: { companyId, month: { lt: monthOf(to) } },
+    select: { month: true, closing: true },
+  });
+  const closed = new Map(closes.map((c) => [c.month, c.closing as unknown as MonthClosing]));
+
+  const runs: LedgerRun[] = [];
+  let opening: MonthOpening = active.opening;
+  let start = active.cutoffDate;
+  for (let month = monthOf(start); month <= monthOf(to); month = shiftMonth(month, 1)) {
+    const end = month === monthOf(to) ? to : lastOfMonth(month);
+    const input = await rangeInput(db, tenantId, companyId, start, end, opening);
+    const output = computeMonth(input);
+    runs.push({ cutoffDate: active.cutoffDate, from: start, to: end, input: input.days, output });
+    const snapshot = closed.get(month);
+    opening = snapshot
+      ? {
+          ...upgradeClosing(snapshot),
+          ...(snapshot.cashAccounts ? {} : { cashSnapshotMissing: true }),
+        }
+      : output.closing;
+    start = firstOfMonth(shiftMonth(month, 1));
+  }
+  return runs;
+}
+
+/**
  * One engine run over [from, to] (any length), opening with the engine's state at the end of the
  * day before `from`. Month aggregates in the output then cover exactly the range. `from` is moved
  * up to the cutoff; null before the cutoff date is saved or when the whole range precedes the cutoff.

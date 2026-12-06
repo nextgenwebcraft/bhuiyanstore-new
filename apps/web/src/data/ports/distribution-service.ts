@@ -212,7 +212,7 @@ export interface DistributionService {
   getStockTrackingProduct(
     companyId: string,
     productId: string,
-    query?: { page?: number; pageSize?: number },
+    query?: { page?: number; pageSize?: number; from?: string; to?: string },
     options?: RequestOptions,
   ): Promise<StockTrackingProductDetail>;
   /** D152, requires `inventory.view`: every batch of a product, newest first. */
