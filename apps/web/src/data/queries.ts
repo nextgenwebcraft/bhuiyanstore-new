@@ -321,14 +321,31 @@ export function useStockTrackingProduct(
   productId: string,
   page: number,
   pageSize: number,
+  range: { from: string; to: string } | null = null,
   enabled = true,
 ) {
   const service = useService();
   const actorId = useActorId();
+  const from = range?.from ?? "";
+  const to = range?.to ?? "";
   return useQuery({
-    queryKey: queryKeys.stockTrackingProduct(actorId, companyId, productId, page, pageSize),
+    queryKey: queryKeys.stockTrackingProduct(
+      actorId,
+      companyId,
+      productId,
+      page,
+      pageSize,
+      from,
+      to,
+    ),
     queryFn: ({ signal }) =>
-      service.getStockTrackingProduct(companyId, productId, { page, pageSize }, { signal }),
+      service.getStockTrackingProduct(
+        companyId,
+        productId,
+        { page, pageSize, ...(range ? { from, to } : {}) },
+        { signal },
+      ),
+    placeholderData: keepPreviousData,
     enabled: enabled && companyId !== "" && productId !== "",
   });
 }

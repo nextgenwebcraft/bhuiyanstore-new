@@ -1,11 +1,13 @@
 "use client";
 
 import type { StockTrackingDay } from "@bsd/contracts";
-import { toDecimal } from "@bsd/domain";
+import { lastOfMonth, monthOf, toDecimal } from "@bsd/domain";
 import { formatShortDate, t, toBengaliDigits } from "@bsd/i18n";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useId, useState } from "react";
 import { Button } from "@/components/button";
+import { presetRange } from "@/components/calendar-math";
+import { DateRangePicker, MonthPicker } from "@/components/date-picker";
 import {
   CartonQty,
   ColumnHead,
@@ -24,10 +26,26 @@ import { useStockTrackingProduct, useStockTrackingProducts } from "@/data/querie
 import { NavGate } from "@/features/shell/nav-gate";
 import { companyHref } from "@/features/shell/navigation";
 import { useCurrentWorkspace } from "@/features/shell/workspace-context";
+import { useToday } from "@/lib/today";
 
 const PATH = "history/stock-tracking";
 const CARD_PAGE_SIZE = 24;
 const DAY_PAGE_SIZE = 30;
+
+/** Which days to list: everything, a picked date range, or one whole month (YYYY-MM). */
+type Filter =
+  { kind: "all" } | { kind: "range"; from: string; to: string } | { kind: "month"; month: string };
+
+function filterRange(filter: Filter): { from: string; to: string } | null {
+  switch (filter.kind) {
+    case "all":
+      return null;
+    case "range":
+      return { from: filter.from, to: filter.to };
+    case "month":
+      return { from: `${filter.month}-01`, to: lastOfMonth(filter.month) };
+  }
+}
 
 function Pager({
   page,
@@ -149,42 +167,87 @@ function ProductDetail({
   productId: string;
   onBack: () => void;
 }) {
+  const today = useToday();
   const [page, setPage] = useState(1);
-  const detail = useStockTrackingProduct(companyId, productId, page, DAY_PAGE_SIZE);
+  const [filter, setFilter] = useState<Filter>({ kind: "all" });
+  const range = filterRange(filter);
+  const detail = useStockTrackingProduct(companyId, productId, page, DAY_PAGE_SIZE, range);
 
-  if (detail.isPending) {
-    return (
-      <div className="flex flex-col gap-4">
-        <Skeleton className="h-8 w-48" />
-        <TableSkeleton rows={8} />
-      </div>
-    );
-  }
-  if (detail.isError)
-    return <QueryError error={detail.error} onRetry={() => void detail.refetch()} />;
-  if (!detail.data) return null;
+  const applyFilter = (next: Filter) => {
+    setFilter(next);
+    setPage(1);
+  };
 
   const data = detail.data;
+  const cutoffMonth = data?.cutoffDate ? monthOf(data.cutoffDate) : undefined;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Button onClick={onBack}>{t("stockTracking.back")}</Button>
-          <h2 className="mt-3 text-lg font-semibold text-text">{data.productName}</h2>
-          <p className="text-sm text-text-muted">
-            {data.sku} · {t("stockTracking.currentStock")}:{" "}
-            <span className="font-medium text-text">
-              <CartonQty pieces={data.currentStock} piecesPerCarton={data.piecesPerCarton} />
-            </span>
-          </p>
+          {data ? (
+            <>
+              <h2 className="mt-3 text-lg font-semibold text-text">{data.productName}</h2>
+              <p className="text-sm text-text-muted">
+                {data.sku} · {t("stockTracking.currentStock")}:{" "}
+                <span className="font-medium text-text">
+                  <CartonQty pieces={data.currentStock} piecesPerCarton={data.piecesPerCarton} />
+                </span>
+              </p>
+            </>
+          ) : (
+            <Skeleton className="mt-3 h-8 w-48" />
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={filter.kind === "all"}
+            onClick={() => applyFilter({ kind: "all" })}
+            className={`inline-flex min-h-(--touch-target) items-center justify-center rounded-lg border px-4 text-sm font-medium transition-colors ${
+              filter.kind === "all"
+                ? "border-brand bg-brand font-semibold text-brand-foreground shadow-card"
+                : "border-border bg-surface text-text shadow-card hover:border-border-strong hover:bg-surface-hover"
+            }`}
+          >
+            {t("stockTracking.filter.all")}
+          </button>
+          <DateRangePicker
+            label={t("stockTracking.filter.range")}
+            value={
+              filter.kind === "range"
+                ? { from: filter.from, to: filter.to }
+                : presetRange("thisMonth", today)
+            }
+            onChange={(next) => applyFilter({ kind: "range", from: next.from, to: next.to })}
+            min={data?.cutoffDate ?? undefined}
+            max={today}
+          />
+          <MonthPicker
+            label={t("stockTracking.filter.month")}
+            value={filter.kind === "month" ? filter.month : monthOf(today)}
+            onChange={(month) => applyFilter({ kind: "month", month })}
+            min={cutoffMonth}
+            max={monthOf(today)}
+          />
         </div>
       </div>
-      {data.days.length === 0 ? (
-        <StatePanel title={t("stockTracking.emptyDays")} />
+      {detail.isError ? (
+        <QueryError error={detail.error} onRetry={() => void detail.refetch()} />
+      ) : !data ? (
+        <TableSkeleton rows={8} />
+      ) : data.days.length === 0 ? (
+        <StatePanel
+          title={
+            filter.kind === "all" ? t("stockTracking.emptyDays") : t("stockTracking.emptyRange")
+          }
+        />
       ) : (
         <DayTable days={data.days} piecesPerCarton={data.piecesPerCarton} />
       )}
-      <Pager page={page} pageSize={DAY_PAGE_SIZE} total={data.total} onPage={setPage} />
+      {data ? (
+        <Pager page={page} pageSize={DAY_PAGE_SIZE} total={data.total} onPage={setPage} />
+      ) : null}
     </div>
   );
 }
