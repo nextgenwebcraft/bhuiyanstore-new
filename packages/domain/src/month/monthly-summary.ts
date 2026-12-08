@@ -9,12 +9,22 @@ import type { MoneyKind } from "./types";
  *
  * - Staff খরচ = posted salary accrual (salary − absent fee, D67) + category expenses booked on that
  *   person (`staffCostPaid`, or an `expense` carrying a staff id).
- * - অপারেটিং খরচ = category expenses with no staff.
+ * - D162: category expenses with no staff whose category is in `separateCategories` (the
+ *   `monthly` categories: গোডাউন ভাড়া, গ্যারেজ ভাড়া, বিদ্যুৎ বিল — old daily-sheet rows of them
+ *   too) get their own line per category; `auditExpense` (অডিট) gets its own line.
+ * - অপারেটিং খরচ = the other category expenses with no staff.
  * - Advances, loans and shortages are not khoroch: they are owed back and recovered from salary.
- * - নিট লাভ = বিক্রয় লাভ (dashboard `salesProfit`) − অপারেটিং খরচ − Σ staff খরচ.
+ * - নিট লাভ = বিক্রয় লাভ (dashboard `salesProfit`) − অপারেটিং খরচ − Σ category lines − অডিট −
+ *   Σ staff খরচ. The split never changes the total: it only moves amounts out of অপারেটিং খরচ.
  */
 
-export type KhorochEntry = { kind: MoneyKind; amount: DecimalInput; staffId?: string };
+export type KhorochEntry = {
+  kind: MoneyKind;
+  amount: DecimalInput;
+  staffId?: string;
+  /** The entry's expense category, when it has one. */
+  categoryId?: string;
+};
 export type StaffRoleRef = { roleId: string; roleName: string };
 
 export type StaffKhoroch = { staffId: string; salary: string; expenses: string; total: string };
@@ -25,8 +35,15 @@ export type RoleKhoroch = StaffRoleRef & {
   staff: StaffKhoroch[];
 };
 
+export type CategoryKhoroch = { categoryId: string; amount: string };
+
 export type MonthKhoroch = {
+  /** Category expenses with no staff, the separate categories and অডিট left out. */
   operating: string;
+  /** D162: one line per separate category, in the order of `separateCategories`. */
+  categories: CategoryKhoroch[];
+  /** D162: Σ `auditExpense`. */
+  audit: string;
   roles: RoleKhoroch[];
   /** Σ every role's total. */
   staffTotal: string;
@@ -37,8 +54,11 @@ const ZERO = new Decimal(0);
 export function monthKhoroch(
   entries: readonly KhorochEntry[],
   roleOf: ReadonlyMap<string, StaffRoleRef>,
+  separateCategories: readonly string[] = [],
 ): MonthKhoroch {
   let operating = ZERO;
+  let audit = ZERO;
+  const byCategory = new Map(separateCategories.map((id) => [id, ZERO]));
   const people = new Map<string, { salary: Decimal; expenses: Decimal }>();
   const person = (staffId: string) => {
     let row = people.get(staffId);
@@ -51,11 +71,16 @@ export function monthKhoroch(
   for (const entry of entries) {
     const effect = MONEY_KIND_EFFECTS[entry.kind];
     const amount = toDecimal(entry.amount);
-    if (effect.expense === "salary" && entry.staffId) {
+    if (entry.kind === "auditExpense") {
+      audit = audit.add(amount);
+    } else if (effect.expense === "salary" && entry.staffId) {
       person(entry.staffId).salary = person(entry.staffId).salary.add(amount);
     } else if (effect.expense === "category") {
+      const separate = entry.categoryId ? byCategory.get(entry.categoryId) : undefined;
       if (entry.staffId) {
         person(entry.staffId).expenses = person(entry.staffId).expenses.add(amount);
+      } else if (separate !== undefined && entry.categoryId) {
+        byCategory.set(entry.categoryId, separate.add(amount));
       } else {
         operating = operating.add(amount);
       }
@@ -86,17 +111,27 @@ export function monthKhoroch(
   }));
   return {
     operating: roundSettlement(operating),
+    categories: [...byCategory].map(([categoryId, amount]) => ({
+      categoryId,
+      amount: roundSettlement(amount),
+    })),
+    audit: roundSettlement(audit),
     roles: roleRows,
     staffTotal: roundSettlement(sum(roleRows.map((r) => r.total))),
   };
 }
 
-/** নিট লাভ = বিক্রয় লাভ − অপারেটিং খরচ − staff খরচ (D148). */
+/** নিট লাভ = বিক্রয় লাভ − অপারেটিং খরচ − category lines − অডিট − staff খরচ (D148, D162). */
 export function monthNetProfit(
   salesProfit: DecimalInput,
-  khoroch: Pick<MonthKhoroch, "operating" | "staffTotal">,
+  khoroch: Pick<MonthKhoroch, "operating" | "categories" | "audit" | "staffTotal">,
 ): string {
+  const categories = khoroch.categories.reduce((t, c) => t.add(toDecimal(c.amount)), ZERO);
   return roundSettlement(
-    toDecimal(salesProfit).sub(toDecimal(khoroch.operating)).sub(toDecimal(khoroch.staffTotal)),
+    toDecimal(salesProfit)
+      .sub(toDecimal(khoroch.operating))
+      .sub(categories)
+      .sub(toDecimal(khoroch.audit))
+      .sub(toDecimal(khoroch.staffTotal)),
   );
 }

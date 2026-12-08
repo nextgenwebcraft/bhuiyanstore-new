@@ -3,6 +3,7 @@
 import type { MonthlySummary } from "@bsd/contracts";
 import { monthOf } from "@bsd/domain";
 import { formatMoney, formatShortDate, t, toBengaliDigits } from "@bsd/i18n";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import {
   stickyCell,
@@ -31,14 +32,18 @@ const negative = (value: string) => value.trim().startsWith("-");
 
 /**
  * D148 History → মাসিক সারসংক্ষেপ: one month's order, receive, sale and commission, then the
- * khoroch (operating and each staff role, salary included) and the net profit after them. Every
- * figure comes from the server.
+ * khoroch (operating, D162 each monthly category and অডিট, each staff role with salary) and the
+ * net profit after them. Every figure comes from the server.
  */
 export function MonthlySummaryPage() {
   const { company } = useCurrentWorkspace();
   const today = useToday();
   const current = monthOf(today);
-  const [month, setMonth] = useState(current);
+  // D162: the dashboard's অপারেটিং খরচ card links here with `?month=YYYY-MM`.
+  const linked = useSearchParams().get("month");
+  const [month, setMonth] = useState(() =>
+    linked && /^d{4}-d{2}$/.test(linked) && linked <= current ? linked : current,
+  );
   const query = useMonthlySummary(company.id, month);
 
   return (
@@ -117,6 +122,10 @@ function SummaryBody({ d }: { d: MonthlySummary }) {
             label={t("monthlySummary.operatingCost")}
             value={formatMoney(d.operatingCost)}
           />
+          {d.monthlyCosts.map((cost) => (
+            <StatTile key={cost.categoryId} label={cost.name} value={formatMoney(cost.amount)} />
+          ))}
+          <StatTile label={t("monthlySummary.audit")} value={formatMoney(d.audit)} />
           {d.roles.map((role) => (
             <StatTile
               key={role.roleId || "none"}
@@ -166,6 +175,14 @@ function ProfitStatement({ d }: { d: MonthlySummary }) {
       value: d.operatingCost,
       sign: "−",
     },
+    // D162: গোডাউন ভাড়া, গ্যারেজ ভাড়া, বিদ্যুৎ বিল and অডিট on their own lines.
+    ...d.monthlyCosts.map((cost) => ({
+      key: `category-${cost.categoryId}`,
+      label: cost.name,
+      value: cost.amount,
+      sign: "−" as const,
+    })),
+    { key: "audit", label: t("monthlySummary.audit"), value: d.audit, sign: "−" },
     ...d.roles.map((role) => ({
       key: role.roleId || "none",
       label: t("monthlySummary.roleKhoroch").replace(

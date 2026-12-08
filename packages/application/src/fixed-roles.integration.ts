@@ -17,6 +17,8 @@ import {
   submitDsrHandover,
 } from "./daily";
 import { AppError } from "./errors";
+import { getMonthlySummary } from "./history-reports";
+import { getAbsentFee } from "./payroll";
 import { createStaffLogin, resetStaffLoginPassword, updateStaffLogin } from "./field";
 import { LOGIN_ROLE_NAMES } from "./fixed-roles";
 import { createProduct } from "./products";
@@ -541,5 +543,143 @@ describe("D155: মাসিক খরচ", () => {
     await deleteMoneyEntry(managerCtx, company, corrected.id);
     const gone = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
     expect(gone.expenses).toBe(before.expenses);
+  });
+});
+
+describe("D162: অডিট, separate monthly cost lines, absent fee", () => {
+  const diff = (a?: string, b?: string) =>
+    toDecimal(a ?? "0")
+      .sub(toDecimal(b ?? "0"))
+      .toFixed(2);
+
+  it("posts অডিট outside হাতে জমা with a reason; net profit only", async () => {
+    // 2026-11-02 is হাতে জমা-locked (pending) by the D114 test above.
+    const moneyDay = "2026-11-02";
+    const mamunUser = must(await db.user.findFirst({ where: { email: "mamun@example.test" } }));
+    const jamalUser = must(await db.user.findFirst({ where: { email: "jamal@example.test" } }));
+    const dsrCtx = contextFor(db, {
+      userId: mamunUser.id,
+      tenantId: admin.tenantId,
+      isSuperAdmin: false,
+    });
+    const managerCtx = contextFor(db, {
+      userId: jamalUser.id,
+      tenantId: admin.tenantId,
+      isSuperAdmin: false,
+    });
+    const audit = { date: moneyDay, kind: "auditExpense" } as const;
+    const before = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
+
+    await expectField(
+      postMoneyEntry(ctx, company, { ...audit, amount: "1" }),
+      "note",
+      "validation.audit.reasonRequired",
+    );
+    await expectCode(
+      postMoneyEntry(dsrCtx, company, { ...audit, amount: "1", note: "x" }),
+      "FORBIDDEN",
+    );
+    await expectField(
+      postMoneyEntry(ctx, company, { ...audit, amount: "1", note: "x", sheetStaffId: id.mamun }),
+      "sheetStaffId",
+      "validation.money.monthlyNotOnSheet",
+    );
+    const entry = await postMoneyEntry(managerCtx, company, {
+      ...audit,
+      amount: "200",
+      note: "বার্ষিক অডিট ফি",
+    });
+    expect(entry.note).toBe("বার্ষিক অডিট ফি");
+
+    const after = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
+    expect(diff(after.expenses, before.expenses)).toBe("200.00");
+    expect(diff(after.netProfit, before.netProfit)).toBe("-200.00");
+    expect(after.cashInHand).toBe(before.cashInHand);
+
+    await expectField(
+      correctMoneyEntry(managerCtx, company, entry.id, {
+        date: moneyDay,
+        kind: "monthlyExpense",
+        amount: "200",
+        expenseCategoryId: must(
+          await db.expenseCategory.findFirst({
+            where: { tenantId: admin.tenantId, kind: "monthly" },
+          }),
+        ).id,
+      }),
+      "kind",
+      "validation.money.monthlyKindFixed",
+    );
+    const corrected = await correctMoneyEntry(managerCtx, company, entry.id, {
+      ...audit,
+      amount: "250",
+      note: "অডিট ফি",
+    });
+    expect([corrected.amount, corrected.note]).toEqual(["250", "অডিট ফি"]);
+    await deleteMoneyEntry(managerCtx, company, corrected.id);
+    const gone = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
+    expect(gone.expenses).toBe(before.expenses);
+  });
+
+  it("মাসিক সারসংক্ষেপ: monthly categories and অডিট on own lines; net profit falls by both", async () => {
+    const moneyDay = "2026-11-02";
+    const rent = must(
+      await db.expenseCategory.findFirst({
+        where: { tenantId: admin.tenantId, name: "গোডাউন ভাড়া" },
+      }),
+    );
+    expect(rent.kind).toBe("monthly");
+    const before = await getMonthlySummary(ctx, company, "2026-11");
+    const rentLine = (s: typeof before) =>
+      s.monthlyCosts.find((c) => c.categoryId === rent.id)?.amount;
+    expect(rentLine(before)).toBeDefined();
+
+    const rentEntry = await postMoneyEntry(ctx, company, {
+      date: moneyDay,
+      kind: "monthlyExpense",
+      amount: "500",
+      expenseCategoryId: rent.id,
+    });
+    const auditEntry = await postMoneyEntry(ctx, company, {
+      date: moneyDay,
+      kind: "auditExpense",
+      amount: "120",
+      note: "অডিট",
+    });
+    const after = await getMonthlySummary(ctx, company, "2026-11");
+    expect(after.operatingCost).toBe(before.operatingCost);
+    expect(diff(rentLine(after), rentLine(before))).toBe("500.00");
+    expect(diff(after.audit, before.audit)).toBe("120.00");
+    expect(diff(after.netProfit, before.netProfit)).toBe("-620.00");
+
+    await deleteMoneyEntry(ctx, company, rentEntry.id);
+    await deleteMoneyEntry(ctx, company, auditEntry.id);
+  });
+
+  it("suggests the absent fee from the monthly salary ÷ days of the month", async () => {
+    const query = { staffId: id.mamun, date: "2026-11-10", part: "full" };
+    const none = await getAbsentFee(ctx, company, query);
+    expect([none.monthlySalary, none.amount, none.daysInMonth]).toEqual([null, null, 30]);
+
+    await db.staffAssignment.updateMany({
+      where: { staffId: id.mamun },
+      data: { monthlySalary: "15000" },
+    });
+    try {
+      expect((await getAbsentFee(ctx, company, query)).amount).toBe("500.00");
+      expect((await getAbsentFee(ctx, company, { ...query, part: "half" })).amount).toBe("250.00");
+      const dec = await getAbsentFee(ctx, company, { ...query, date: "2026-12-01" });
+      expect([dec.daysInMonth, dec.amount]).toEqual([31, "484.00"]);
+      await expectField(
+        getAbsentFee(ctx, company, { ...query, part: "x" }),
+        "part",
+        "validation.absent.partRequired",
+      );
+    } finally {
+      await db.staffAssignment.updateMany({
+        where: { staffId: id.mamun },
+        data: { monthlySalary: null },
+      });
+    }
   });
 });

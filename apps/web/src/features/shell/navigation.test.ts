@@ -114,6 +114,7 @@ describe("hubs", () => {
     expect(paths("ledgers")).toEqual([
       "finance/cash-book",
       "finance/monthly-expenses",
+      "finance/audit",
       "dsr/salary-recovery",
     ]);
   });
@@ -238,6 +239,8 @@ describe("hubs", () => {
     expect(managerPaths).not.toContain("dsr/salary-recovery");
     // D155: the one বেতন ও খরচ screen a Manager opens.
     expect(managerPaths).toContain("finance/monthly-expenses");
+    // D162: অডিট too.
+    expect(managerPaths).toContain("finance/audit");
     expect(managerPaths).not.toContain("finance/cash-book");
     expect(managerPaths).not.toContain("history/orders");
     expect(managerPaths).not.toContain("masters/products");

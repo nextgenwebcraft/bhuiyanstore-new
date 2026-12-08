@@ -103,6 +103,11 @@ export const MONEY_KIND_EFFECTS: Readonly<Record<MoneyKind, MoneyKindEffect>> = 
    * নিট প্রফিট), but not paid from the day's sales cash, so no cash left, হাতে জমা or cash book move.
    */
   monthlyExpense: { cash: 0, expense: "category", requiresStaff: false },
+  /**
+   * D162: অডিট (বেতন ও খরচ → অডিট): date, reason, amount. Same effect as `monthlyExpense`: lowers
+   * that month's নিট প্রফিট, never the cash left, হাতে জমা or cash book; has no category.
+   */
+  auditExpense: { cash: 0, expense: "category", requiresStaff: false },
 };
 
 /**

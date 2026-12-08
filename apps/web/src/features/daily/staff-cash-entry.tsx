@@ -1,8 +1,14 @@
 "use client";
 
-import { moneyKindPermission, type MoneyEntry, type MoneyEntryPostRequest } from "@bsd/contracts";
+import {
+  absentDayParts,
+  moneyKindPermission,
+  type AbsentDayPartId,
+  type MoneyEntry,
+  type MoneyEntryPostRequest,
+} from "@bsd/contracts";
 import { sumAmounts } from "@bsd/domain";
-import { t, type TranslationKey } from "@bsd/i18n";
+import { formatMoney, t, type TranslationKey } from "@bsd/i18n";
 import { useId, useState } from "react";
 import { DsrSelect, type DsrChoice } from "@/features/daily/dsr-select";
 import { Button } from "@/components/button";
@@ -25,6 +31,7 @@ import { StatePanel } from "@/components/state-panel";
 import { TableScroller } from "@/components/table-scroller";
 import { describeError } from "@/data/ports/service-error";
 import {
+  useAbsentFee,
   useCorrectMoneyEntry,
   useMoneyEntries,
   usePostMoneyEntry,
@@ -51,6 +58,24 @@ const LABEL: Record<StaffCashKind, TranslationKey> = {
   shortageReturn: "staffCash.kind.shortageReturn",
   absent: "staffCash.kind.absent",
 };
+
+/** D162: the day part of an absent fee, saved as the entry's note (shown beside the kind). */
+const PART_LABEL: Record<AbsentDayPartId, TranslationKey> = {
+  half: "staffCash.absentPart.half",
+  full: "staffCash.absentPart.full",
+};
+
+/** The day part a saved absent fee note names, or "" (older rows have no note). */
+function absentPartOf(entry: MoneyEntry | null): AbsentDayPartId | "" {
+  if (!entry || entry.kind !== "staffAbsent") return "";
+  return absentDayParts.find((part) => t(PART_LABEL[part]) === entry.note) ?? "";
+}
+
+/** The kind label of a posted row, with its note (হাফ ডে / ফুল ডে) when it has one. */
+function kindLabel(entry: MoneyEntry, kind: StaffCashKind | null): string {
+  if (!kind) return "";
+  return entry.note ? `${t(LABEL[kind])} (${entry.note})` : t(LABEL[kind]);
+}
 
 /** The money entry a card kind posts: returns are repayments allocated to one bucket. */
 export function staffCashRequest(
@@ -110,13 +135,40 @@ function EntryForm({
     (editing && staffCashKindOf(editing)) || kinds[0] || "advance",
   );
   const [amount, setAmount] = useState(editing?.amount ?? "");
+  const [part, setPart] = useState<AbsentDayPartId | "">(absentPartOf(editing));
+  // D162: fill the amount from the salary when a person / day part is chosen, not over a typed one.
+  const [autoFill, setAutoFill] = useState(!editing);
   const [error, setError] = useState<string | undefined>();
   const pending = post.isPending || correct.isPending;
+  const { permissions } = useCurrentWorkspace();
+  const absent = kind === "absent";
+  const fee = useAbsentFee(
+    companyId,
+    { staffId, date, part },
+    absent && permissions.includes("compensation.view"),
+  );
+  const feeAmount = fee.data?.amount;
+  // Apply each new suggestion once, during render (no effect): person, part or salary changed.
+  const feeKey = autoFill && absent && feeAmount ? `${staffId}|${part}|${feeAmount}` : "";
+  const [appliedFee, setAppliedFee] = useState("");
+  if (feeKey && feeAmount && feeKey !== appliedFee) {
+    setAppliedFee(feeKey);
+    setAmount(feeAmount);
+  }
+  const feeHint =
+    !absent || !part || !fee.data
+      ? undefined
+      : fee.data.amount === null || fee.data.monthlySalary === null
+        ? t("staffCash.absentFee.noSalary")
+        : t("staffCash.absentFee.hint")
+            .replace("{salary}", formatMoney(fee.data.monthlySalary))
+            .replace("{days}", String(fee.data.daysInMonth));
 
   async function submit() {
     setError(undefined);
     const value = clean(amount);
     if (dsr && !staffId) return setError(t("validation.staff.required"));
+    if (absent && !part) return setError(t("validation.absent.partRequired"));
     if (!/^\d+(\.\d{1,2})?$/.test(value) || !/[1-9]/.test(value)) {
       return setError(t("validation.amountPositive"));
     }
@@ -126,6 +178,7 @@ function EntryForm({
       staffId,
       ...(sheetStaffId ? { sheetStaffId } : {}),
       ...staffCashRequest(kind, value),
+      note: absent && part ? t(PART_LABEL[part]) : "",
     };
     try {
       if (editing) {
@@ -148,7 +201,15 @@ function EntryForm({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className={`grid gap-3 ${dsr ? "grid-cols-3" : "grid-cols-2"}`}>
+      <div
+        className={`grid gap-3 ${
+          (dsr ? 1 : 0) + (absent ? 1 : 0) === 2
+            ? "grid-cols-2 lg:grid-cols-4"
+            : (dsr ? 1 : 0) + (absent ? 1 : 0) === 1
+              ? "grid-cols-3"
+              : "grid-cols-2"
+        }`}
+      >
         {dsr ? (
           <DsrSelect
             id={`${id}-dsr`}
@@ -173,12 +234,36 @@ function EntryForm({
             ))}
           </select>
         </Field>
-        <Field id={`${id}-amount`} label={t("common.amount")}>
+        {absent ? (
+          <Field id={`${id}-part`} label={t("staffCash.absentPart.label")}>
+            <select
+              id={`${id}-part`}
+              value={part}
+              onChange={(event) => {
+                setPart(event.target.value as AbsentDayPartId | "");
+                setAutoFill(true);
+                setAppliedFee("");
+              }}
+              className={inputClass}
+            >
+              <option value="">{t("staffCash.absentPart.choose")}</option>
+              {absentDayParts.map((p) => (
+                <option key={p} value={p}>
+                  {t(PART_LABEL[p])}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+        <Field id={`${id}-amount`} label={t("common.amount")} hint={feeHint}>
           <input
             id={`${id}-amount`}
             inputMode="decimal"
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
+            onChange={(event) => {
+              setAmount(event.target.value);
+              setAutoFill(false);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter") void submit();
             }}
@@ -254,7 +339,7 @@ function Entries({
                 return (
                   <tr key={entry.id} className="border-t border-border">
                     <td className={tdClass}>{entry.staffName}</td>
-                    <td className={tdClass}>{kind ? t(LABEL[kind]) : null}</td>
+                    <td className={tdClass}>{kindLabel(entry, kind)}</td>
                     <td className={tdNum}>{money(entry.amount)}</td>
                     {canEdit ? (
                       <td className={`${tdClass} text-right`}>
@@ -263,7 +348,7 @@ function Entries({
                             <Button onClick={() => onEdit(entry)}>{t("common.edit")}</Button>
                             {canDelete ? (
                               <DeleteButton
-                                name={`${entry.staffName ?? ""} — ${kind ? t(LABEL[kind]) : ""}`}
+                                name={`${entry.staffName ?? ""} — ${kindLabel(entry, kind)}`}
                                 message={t("staffCash.deleteConfirm")}
                                 onDelete={() => onDelete(entry)}
                               />

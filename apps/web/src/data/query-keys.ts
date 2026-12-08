@@ -34,6 +34,14 @@ export const queryKeys = {
       "monthly-summary",
       month,
     ] as const,
+  absentFee: (actorId: string, companyId: string, staffId: string, date: string, part: string) =>
+    [
+      ...companyResource(actorId, companyId, resourceIds.staffMember),
+      "absent-fee",
+      staffId,
+      date,
+      part,
+    ] as const,
   salaryHistory: (
     actorId: string,
     companyId: string,

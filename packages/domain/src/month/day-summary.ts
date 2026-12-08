@@ -44,7 +44,10 @@ export type DaySummary = {
   commission: string;
   /** Category expenses (operating cost), the monthly ones (D155) included. */
   expenses: string;
-  /** D155: the part of `expenses` entered as মাসিক খরচ; not paid from the day's cash. */
+  /**
+   * D155: the part of `expenses` entered as মাসিক খরচ — and D162 অডিট — not paid from the day's
+   * cash.
+   */
   monthlyExpenses: string;
   /** Σ staff shortage entries. */
   staffShortage: string;
@@ -287,7 +290,8 @@ export function summarizeDay(day: DayResult, input: DayInput): DaySummary {
     costOfSold: roundSettlement(sum(day.products.map((p) => p.cost))),
     commission: roundSettlement(toDecimal(day.money.commission)),
     expenses: roundSettlement(toDecimal(day.money.expenses)),
-    monthlyExpenses: roundSettlement(ofKind("monthlyExpense")),
+    // D162: অডিট is profit-only like মাসিক খরচ, so it is left out of হাতে জমা the same way.
+    monthlyExpenses: roundSettlement(ofKind("monthlyExpense").add(ofKind("auditExpense"))),
     staffShortage: roundSettlement(ofKind("staffShortage")),
     staffCost: roundSettlement(toDecimal(staffCost(input.money ?? []))),
     byDsr: (() => {

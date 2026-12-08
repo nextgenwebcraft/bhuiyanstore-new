@@ -9,8 +9,9 @@ import {
   type ReportRange,
   type SrDayRow,
 } from "@bsd/contracts";
-import { Decimal, sumAmounts } from "@bsd/domain";
+import { Decimal, monthOf, sumAmounts } from "@bsd/domain";
 import { t, type TranslationKey, formatBusinessDate, formatRate } from "@bsd/i18n";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -38,7 +39,7 @@ import { errorCodeOf } from "@/data/ports/service-error";
 import { useApproveDsrHandoversForRange, useDashboardSummary } from "@/data/queries";
 import { useStaffRowActions } from "@/features/accounts/staff-dialogs";
 import { ReportBody, SalesProfitBody } from "@/features/reports/report-view";
-import { companyHref } from "@/features/shell/navigation";
+import { companyHref, findNavEntry, navAccess } from "@/features/shell/navigation";
 import { NavGate } from "@/features/shell/nav-gate";
 import { PrintButton, PrintHeader } from "@/features/shell/print";
 import { useCurrentWorkspace } from "@/features/shell/workspace-context";
@@ -115,6 +116,8 @@ type Card = {
   op?: "minus" | "plus" | "equals";
   /** A small line under the value, already formatted. */
   hint?: string;
+  /** D162: the card opens this page (e.g. অপারেটিং খরচ → মাসিক সারসংক্ষেপ). */
+  href?: string;
 };
 
 /**
@@ -122,7 +125,7 @@ type Card = {
  * মোট বিক্রি − … = হাতে জমা still adds up. D133: all-kinds `damageTotal` lives on মোট ড্যামেজ in
  * `summaryCards`, not in this arithmetic chain.
  */
-export function chainCards(d: DashboardSummary): Card[] {
+export function chainCards(d: DashboardSummary, operatingHref?: string): Card[] {
   // While some days still wait for approval the card shows only what is pending, and the
   // already-approved part sits under it; with nothing pending it shows the whole হাতে জমা.
   const handover = d.cashInHandHandover;
@@ -142,7 +145,13 @@ export function chainCards(d: DashboardSummary): Card[] {
     { label: "dashboard.card.totalSales", value: d.totalSales, op: "equals", tone: "result" },
     { label: "dashboard.card.sheetDamage", value: d.damageSaleValue, op: "minus" },
     { label: "dashboard.card.commission", value: d.commission, op: "minus" },
-    { label: "dashboard.card.operating", value: d.expenses, op: "minus" },
+    // D162: the figure is unchanged; clicking it opens মাসিক সারসংক্ষেপ for the details.
+    {
+      label: "dashboard.card.operating",
+      value: d.expenses,
+      op: "minus",
+      ...(operatingHref ? { href: operatingHref } : {}),
+    },
     { label: "dashboard.card.staffCost", value: d.staffCost, op: "minus" },
     { label: "dashboard.card.newDue", value: d.marketDueCreated, op: "minus" },
     { label: "dashboard.card.dueCollected", value: d.oldDuesCollected, op: "plus" },
@@ -291,18 +300,33 @@ export function SummaryCards({
                       : ""
                 }`}
               >
-                <StatTile
-                  label={card.op ? `${OP_SIGN[card.op]} ${t(card.label)}` : t(card.label)}
-                  value={money(card.value)}
-                  {...(card.hint ? { hint: card.hint } : {})}
-                  tone={
-                    card.tone === "result"
-                      ? card.value.trim().startsWith("-")
-                        ? "error"
-                        : "success"
-                      : card.tone
-                  }
-                />
+                {(() => {
+                  const tile = (
+                    <StatTile
+                      label={card.op ? `${OP_SIGN[card.op]} ${t(card.label)}` : t(card.label)}
+                      value={money(card.value)}
+                      {...(card.hint ? { hint: card.hint } : {})}
+                      tone={
+                        card.tone === "result"
+                          ? card.value.trim().startsWith("-")
+                            ? "error"
+                            : "success"
+                          : card.tone
+                      }
+                    />
+                  );
+                  return card.href ? (
+                    <Link
+                      href={card.href}
+                      title={t("dashboard.card.operatingDetails")}
+                      className="block rounded-lg [&>div]:hover:border-border-strong [&>div]:hover:bg-surface-hover"
+                    >
+                      {tile}
+                    </Link>
+                  ) : (
+                    tile
+                  );
+                })()}
                 {card.label === "dashboard.card.cashInHand" && handover ? (
                   <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5">
                     {onViewPending && handover.status === "pending" ? (
@@ -334,12 +358,15 @@ export function SummaryCards({
 export function SummaryGroups({
   d,
   singleDay,
+  operatingHref,
   onApproveHandover,
   onViewPending,
   approvePending,
 }: {
   d: DashboardSummary;
   singleDay: boolean;
+  /** D162: where the অপারেটিং খরচ card links (মাসিক সারসংক্ষেপ), when the user may open it. */
+  operatingHref?: string | undefined;
   onApproveHandover?: () => void;
   onViewPending?: () => void;
   approvePending?: boolean;
@@ -347,7 +374,7 @@ export function SummaryGroups({
   return (
     <>
       <SummaryCards
-        cards={chainCards(d)}
+        cards={chainCards(d, operatingHref)}
         columns={5}
         {...(d.cashInHandHandover ? { handover: d.cashInHandHandover } : {})}
         {...(onApproveHandover ? { onApproveHandover } : {})}
@@ -699,7 +726,14 @@ export function RangeHeading({ range, isToday }: { range: ReportRange; isToday: 
  * nothing when no opening is live or the period lies before its cutoff.
  */
 function DashboardBody({ range }: { range: ReportRange }) {
-  const { company, permissions, loginRoleKind } = useCurrentWorkspace();
+  const workspace = useCurrentWorkspace();
+  const { company, permissions, loginRoleKind } = workspace;
+  // D162: অপারেটিং খরচ opens মাসিক সারসংক্ষেপ for the month the period ends in (when allowed).
+  const summaryEntry = findNavEntry("history/monthly-summary");
+  const operatingHref =
+    summaryEntry && navAccess(workspace, summaryEntry.section, summaryEntry.item) === "ok"
+      ? `${companyHref(company.id, "history/monthly-summary")}?month=${monthOf(range.to)}`
+      : undefined;
   const confirm = useConfirm();
   const summary = useDashboardSummary(company.id, range);
   const approveHandovers = useApproveDsrHandoversForRange(company.id);
@@ -777,6 +811,7 @@ function DashboardBody({ range }: { range: ReportRange }) {
         <SummaryGroups
           d={d}
           singleDay={range.from === range.to}
+          operatingHref={operatingHref}
           {...(pendingDays.length > 0 ? { onViewPending: () => setPendingOpen(true) } : {})}
           {...(canApproveHandover
             ? {

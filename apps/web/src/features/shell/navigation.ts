@@ -110,6 +110,8 @@ export const navigation: readonly NavSection[] = [
       item("finance/cash-book", "nav.finance.cashBook", "finance.view"),
       // D155: entering needs payment.post too (the page hides its form without it).
       item("finance/monthly-expenses", "nav.finance.monthlyExpenses", "finance.view"),
+      // D162: অডিট — entering needs payment.post too (the page hides its form without it).
+      item("finance/audit", "nav.finance.audit", "finance.view"),
       item("finance/supplier-deposits", "finance.supplierDeposit", "finance.view"),
       item("finance/company-checks", "nav.finance.companyChecks", "finance.view"),
     ],
@@ -203,6 +205,7 @@ const hubDefinitions: readonly Omit<Hub, "shortcut">[] = [
     tabs: [
       { path: "finance/cash-book" },
       { path: "finance/monthly-expenses" },
+      { path: "finance/audit" },
       { path: "dsr/salary-recovery", labelKey: "nav.flow.payroll" },
     ],
   },
@@ -327,7 +330,11 @@ export function hubOfPath(path: string, master = false): Hub | undefined {
 const MANAGER_HIDDEN_HUBS: ReadonlySet<HubId> = new Set(["money", "ledgers", "history", "setup"]);
 
 /** D155 (owner 2026-12-04): screens a Manager opens inside those hubs (only these tabs show). */
-const MANAGER_HIDDEN_HUB_EXCEPTIONS: ReadonlySet<string> = new Set(["finance/monthly-expenses"]);
+const MANAGER_HIDDEN_HUB_EXCEPTIONS: ReadonlySet<string> = new Set([
+  "finance/monthly-expenses",
+  // D162 (owner 2026-12-08): অডিট, entered by Manager and Super Admin.
+  "finance/audit",
+]);
 
 const managerHides = (workspace: CompanyWorkspace, hub: Hub, path: string) =>
   workspace.loginRoleKind === "manager" &&

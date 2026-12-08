@@ -2,6 +2,7 @@
 
 import { resourceIds, type ResourceId } from "@bsd/architecture";
 import type {
+  AbsentDayPartId,
   CompanyCreateRequest,
   CompanyUpsertRequest,
   DamageCaseCreateRequest,
@@ -206,6 +207,23 @@ export function useMonthlySummary(companyId: string, month: string) {
     queryKey: queryKeys.monthlySummary(actorId, companyId, month),
     queryFn: ({ signal }) => service.getMonthlySummary(companyId, month, { signal }),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** D162: suggested অনুপস্থিতি ফি; off until a person, date and day part are chosen. */
+export function useAbsentFee(
+  companyId: string,
+  query: { staffId: string; date: string; part: AbsentDayPartId | "" },
+  enabled = true,
+) {
+  const service = useService();
+  const actorId = useActorId();
+  const { staffId, date, part } = query;
+  return useQuery({
+    queryKey: queryKeys.absentFee(actorId, companyId, staffId, date, part),
+    queryFn: ({ signal }) =>
+      service.getAbsentFee(companyId, { staffId, date, part: part as AbsentDayPartId }, { signal }),
+    enabled: enabled && Boolean(staffId && date && part),
   });
 }
 

@@ -372,6 +372,7 @@ export async function listHistoryMoneyEntries(
         payrollRunId: row.payrollRunId,
         dsrDayId: row.dsrDayId,
         sheetStaffId: row.sheetStaffId,
+        note: row.note,
         status: row.status,
         createdAt: row.createdAt.toISOString(),
         reversedAt: iso(row.reversedAt),

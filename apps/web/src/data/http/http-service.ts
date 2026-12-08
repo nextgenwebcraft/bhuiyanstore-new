@@ -1,4 +1,5 @@
 import {
+  absentFeeSchema,
   apiErrorSchema,
   companyWorkspaceSchema,
   damageCaseSchema,
@@ -283,6 +284,12 @@ export function createHttpService(onUnauthenticated: () => void): HttpDistributi
       request(
         monthlySummarySchema,
         `${company(companyId)}/monthly-summaries?${new URLSearchParams({ month }).toString()}`,
+        options,
+      ),
+    getAbsentFee: (companyId, query, options) =>
+      request(
+        absentFeeSchema,
+        `${company(companyId)}/absent-fee?${new URLSearchParams(query).toString()}`,
         options,
       ),
     getSalaryHistory: (companyId, filter, options) =>

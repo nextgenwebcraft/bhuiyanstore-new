@@ -1,14 +1,19 @@
 import {
+  absentDayParts,
+  absentFeeSchema,
+  businessDateSchema,
   monthSchema,
   payrollActions,
   payrollRunSchema,
   payrollSaveRequestSchema,
   payrollTransitionRequestSchema,
   type PayrollAction,
+  type AbsentFee,
   type PayrollRun,
 } from "@bsd/contracts";
 import type { Prisma } from "@bsd/database";
 import {
+  absentDayFee,
   cashPay,
   cashPayWithBonus,
   checkRecovery,
@@ -332,6 +337,36 @@ export async function getPayrollRun(
   const access = await requirePermission(ctx, companyId, "compensation.view");
   const month = parseMonth(monthInput);
   return viewOf(ctx.db, access, month, await liveRun(ctx.db, companyId, month));
+}
+
+/**
+ * D162: the suggested অনুপস্থিতি ফি of one person for one day (half or full), from the same monthly
+ * salary payroll proposes (salary master, else last payroll). The sheet fills the amount with it;
+ * the amount stays editable. Null amount when the person has no salary.
+ */
+export async function getAbsentFee(
+  ctx: AppContext,
+  companyId: string,
+  query: { staffId?: unknown; date?: unknown; part?: unknown },
+): Promise<AbsentFee> {
+  await requirePermission(ctx, companyId, "compensation.view");
+  const staffId = typeof query.staffId === "string" ? query.staffId : "";
+  if (!staffId) throw invalid("staffId", "validation.staff.required");
+  const date = businessDateSchema.safeParse(query.date);
+  if (!date.success) throw invalid("date", "validation.date.invalid");
+  const part = absentDayParts.find((p) => p === query.part);
+  if (!part) throw invalid("part", "validation.absent.partRequired");
+  const month = date.data.slice(0, 7);
+  const person = (await proposedSalaries(ctx.db, companyId, month)).find((p) => p.id === staffId);
+  const salary = person && toDecimal(person.salary).gt(0) ? person.salary : null;
+  return absentFeeSchema.parse({
+    staffId,
+    date: date.data,
+    part,
+    monthlySalary: salary === null ? null : roundSettlement(salary),
+    daysInMonth: Number(lastOfMonth(month).slice(8, 10)),
+    amount: salary === null ? null : absentDayFee(salary, date.data, part),
+  });
 }
 
 function recoveryIssues(

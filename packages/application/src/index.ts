@@ -8,7 +8,7 @@ export {
   postDamageEvent,
   reverseDamageEvent,
 } from "./damage";
-export { getPayrollRun, payrollCommand, savePayrollRun } from "./payroll";
+export { getAbsentFee, getPayrollRun, payrollCommand, savePayrollRun } from "./payroll";
 export {
   getDsrSrMonth,
   getDsrSrRange,
