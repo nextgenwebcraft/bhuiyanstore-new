@@ -865,7 +865,7 @@ export function DashboardPage() {
       {dsrLimited ? (
         <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between print:hidden">
           <PeriodBar period={period} cutoffDate={cutoff} today={today} onChange={choose} />
-          <DashboardTargetStrip />
+          <DashboardTargetStrip range={range} today={today} />
         </div>
       ) : (
         <div className="mb-5 print:hidden">
@@ -876,7 +876,7 @@ export function DashboardPage() {
       {dsrLimited ? null : (
         <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)] lg:items-start">
           <MonthlySalesChart year={range.to.slice(0, 4)} month={range.to.slice(0, 7)} />
-          <DashboardTargetStrip layout="column" />
+          <DashboardTargetStrip layout="column" range={range} today={today} />
         </div>
       )}
       <DashboardBody range={range} />

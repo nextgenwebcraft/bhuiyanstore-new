@@ -1072,12 +1072,13 @@ export function useOrderTargets(companyId: string, dashboardOnly = false, enable
 }
 
 /** D156: targets whose end date has passed, or archived, with their final progress. */
-export function useEndedOrderTargets(companyId: string) {
+export function useEndedOrderTargets(companyId: string, enabled = true) {
   const service = useService();
   const actorId = useActorId();
   return useQuery({
     queryKey: queryKeys.orderTargets(actorId, companyId, "ended"),
     queryFn: ({ signal }) => service.listOrderTargets(companyId, { ended: true }, { signal }),
+    enabled,
   });
 }
 
