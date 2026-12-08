@@ -1,6 +1,5 @@
 import {
   Decimal,
-  computeMonth,
   datesBetween,
   firstOfMonth,
   lastOfMonth,
@@ -27,6 +26,7 @@ import { fromDbDate, toDbDate } from "./dates";
 import { plain } from "./numeric";
 import { packOn } from "./products";
 import { openingBatches, rateChanges } from "./batches";
+import { engineClosing, engineRange } from "./engine-cache";
 
 /**
  * Runs the month engine over posted documents (PLAN §4). Nothing here calculates: it only turns
@@ -180,7 +180,11 @@ export async function liveOpening(db: Db, companyId: string): Promise<ActiveOpen
   return { sessionId: session.id, cutoffDate, opening };
 }
 
-/** Engine input for [from, to] (one month at most), starting from `opening`. */
+/**
+ * Engine input for [from, to] (one month at most), starting from `opening`. T20: every table read
+ * here (also through `cashAccountOf` and `rateChanges`) must be in `rangeFingerprint` of
+ * `engine-cache.ts`, or a change to it would not be seen by a reused run.
+ */
 async function rangeInput(
   db: Db,
   tenantId: string,
@@ -453,6 +457,26 @@ async function rangeInput(
   };
 }
 
+/** T20: one range for `engine-cache`: reused while the rows it reads are unchanged. */
+function rangeRequest(
+  db: Db,
+  tenantId: string,
+  companyId: string,
+  from: string,
+  to: string,
+  opening: MonthOpening,
+) {
+  return {
+    db,
+    tenantId,
+    companyId,
+    from,
+    to,
+    opening,
+    load: () => rangeInput(db, tenantId, companyId, from, to, opening),
+  };
+}
+
 export type LedgerRun = {
   cutoffDate: string;
   /** First date the output covers: the month start, or the cutoff in the go-live month. */
@@ -496,19 +520,21 @@ export async function runLedger(
         ...(snapshot.cashAccounts ? {} : { cashSnapshotMissing: true }),
       };
     } else {
-      opening = computeMonth(
-        await rangeInput(db, tenantId, companyId, start, lastOfMonth(month), opening),
-      ).closing;
+      opening = await engineClosing(
+        rangeRequest(db, tenantId, companyId, start, lastOfMonth(month), opening),
+      );
     }
     start = firstOfMonth(shiftMonth(month, 1));
   }
-  const input = await rangeInput(db, tenantId, companyId, start, to, opening);
+  const { input, output } = await engineRange(
+    rangeRequest(db, tenantId, companyId, start, to, opening),
+  );
   return {
     cutoffDate: active.cutoffDate,
     from: start,
     to,
     input: input.days,
-    output: computeMonth(input),
+    output,
   };
 }
 
@@ -541,8 +567,9 @@ export async function runLedgerMonths(
   let start = active.cutoffDate;
   for (let month = monthOf(start); month <= monthOf(to); month = shiftMonth(month, 1)) {
     const end = month === monthOf(to) ? to : lastOfMonth(month);
-    const input = await rangeInput(db, tenantId, companyId, start, end, opening);
-    const output = computeMonth(input);
+    const { input, output } = await engineRange(
+      rangeRequest(db, tenantId, companyId, start, end, opening),
+    );
     runs.push({ cutoffDate: active.cutoffDate, from: start, to: end, input: input.days, output });
     const snapshot = closed.get(month);
     opening = snapshot
@@ -576,20 +603,15 @@ export async function rangeRun(
     const before = await runLedger(db, access, shiftBusinessDate(start, -1), active);
     if (before) opening = before.output.closing;
   }
-  const input = await rangeInput(
-    db,
-    access.company.tenantId,
-    access.company.id,
-    start,
-    to,
-    opening,
+  const { input, output } = await engineRange(
+    rangeRequest(db, access.company.tenantId, access.company.id, start, to, opening),
   );
   return {
     cutoffDate: active.cutoffDate,
     from: start,
     to,
     input: input.days,
-    output: computeMonth(input),
+    output,
   };
 }
 
