@@ -874,6 +874,7 @@ export const bn = {
   "target.status.overdue": "মেয়াদ শেষ",
   "target.dashboard.cta": "অর্ডার টার্গেট সেট করুন",
   "target.dashboard.remainingDays": "বাকি {amount} · {days} দিন",
+  "target.dashboard.nonePast": "এই সময়ে ড্যাশবোর্ডে কোনো টার্গেট ছিল না",
   "validation.target.amount": "সঠিক টাকার পরিমাণ লিখুন (০-এর বেশি, দশমিকের পর সর্বোচ্চ ২ ঘর)",
   "validation.target.cartons": "সঠিক কার্টন সংখ্যা লিখুন (০-এর বেশি, দশমিকের পর সর্বোচ্চ ২ ঘর)",
   "validation.target.dateOrder": "শেষ তারিখ শুরুর তারিখের আগে হতে পারে না",
