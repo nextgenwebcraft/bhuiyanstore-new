@@ -107,6 +107,7 @@ export { capitalDays, capitalStats, type CapitalDay, type CapitalStats } from ".
 export {
   monthKhoroch,
   monthNetProfit,
+  type CategoryKhoroch,
   type KhorochEntry,
   type MonthKhoroch,
   type RoleKhoroch,
@@ -155,6 +156,8 @@ export {
 } from "./month/money-kinds";
 export {
   RECOVERY_ORDER,
+  absentDayFee,
+  type AbsentDayPart,
   cashPay,
   cashPayWithBonus,
   checkRecovery,

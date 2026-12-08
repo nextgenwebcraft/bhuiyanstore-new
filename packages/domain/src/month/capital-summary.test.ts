@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { capitalDays, capitalStats } from "./capital";
 import { computeMonth } from "./compute-month";
 import { monthKhoroch, monthNetProfit } from "./monthly-summary";
-import { cashPay, proposeRecovery, salaryAfterAbsence } from "./payroll";
+import { absentDayFee, cashPay, proposeRecovery, salaryAfterAbsence } from "./payroll";
 
 const day = (
   date: string,
@@ -155,5 +155,47 @@ describe("salary with absent fee (screenshot: Sojib)", () => {
     const recovery = proposeRecovery(net, { advance: "1292", loan: "0", shortage: "1321" });
     expect(recovery).toEqual({ advance: "1292", loan: "0", shortage: "1321" });
     expect(cashPay(net, recovery)).toBe("8020.34");
+  });
+});
+
+describe("month khoroch lines (D162)", () => {
+  it("moves monthly categories and অডিট out of অপারেটিং খরচ; নিট লাভ unchanged", () => {
+    const entries = [
+      { kind: "expense" as const, amount: "700", categoryId: "load" },
+      { kind: "monthlyExpense" as const, amount: "5000", categoryId: "godown" },
+      // An old daily-sheet row of a now-monthly category goes to its line too.
+      { kind: "expense" as const, amount: "300", categoryId: "power" },
+      { kind: "monthlyExpense" as const, amount: "1200", categoryId: "power" },
+      { kind: "auditExpense" as const, amount: "850" },
+      { kind: "salaryAccrual" as const, amount: "10000", staffId: "d1" },
+    ];
+    const roles = new Map([["d1", { roleId: "rd", roleName: "ডিএসআর" }]]);
+    const split = monthKhoroch(entries, roles, ["godown", "garage", "power"]);
+    expect(split.operating).toBe("700.00");
+    expect(split.categories).toEqual([
+      { categoryId: "godown", amount: "5000.00" },
+      { categoryId: "garage", amount: "0.00" },
+      { categoryId: "power", amount: "1500.00" },
+    ]);
+    expect(split.audit).toBe("850.00");
+    expect(split.staffTotal).toBe("10000.00");
+    expect(monthNetProfit("30000", split)).toBe("11950.00");
+
+    // Without the split every category cost stays in অপারেটিং খরচ; the net profit is the same.
+    const whole = monthKhoroch(entries, roles);
+    expect(whole.operating).toBe("7200.00");
+    expect(whole.categories).toEqual([]);
+    expect(monthNetProfit("30000", whole)).toBe("11950.00");
+  });
+});
+
+describe("absent day fee (D162)", () => {
+  it("is monthly salary ÷ the days of the month, half for a half day, whole taka", () => {
+    expect(absentDayFee("15000", "2026-12-08", "full")).toBe("484.00"); // 483.87
+    expect(absentDayFee("15000", "2026-12-08", "half")).toBe("242.00"); // 241.94
+    expect(absentDayFee("15000", "2026-11-08", "full")).toBe("500.00"); // 30 days
+    expect(absentDayFee("14000", "2027-02-01", "full")).toBe("500.00"); // 28 days
+    expect(absentDayFee("14500", "2028-02-01", "half")).toBe("250.00"); // 29 days
+    expect(absentDayFee("0", "2026-12-08", "full")).toBe("0.00");
   });
 });

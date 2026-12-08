@@ -1,3 +1,4 @@
+import { lastOfMonth } from "../dates";
 import { Decimal, toDecimal, type DecimalInput } from "../decimal";
 import { owedBuckets, type OwedBucket } from "./types";
 
@@ -40,6 +41,23 @@ export function recoveryTotal(recovery: Partial<Record<OwedBucket, DecimalInput>
 /** D67: the month's salary after the absent fees entered for it; never negative. */
 export function salaryAfterAbsence(salary: DecimalInput, absent: DecimalInput): string {
   return Decimal.max(toDecimal(salary).sub(toDecimal(absent)), ZERO).toString();
+}
+
+export type AbsentDayPart = "half" | "full";
+
+/**
+ * D162: the absent fee for one day: monthly salary ÷ the days of the date's month (28–31), half of
+ * it for a half day, rounded to whole taka (half up). Only a suggestion: the amount stays editable.
+ */
+export function absentDayFee(
+  monthlySalary: DecimalInput,
+  date: string,
+  part: AbsentDayPart,
+): string {
+  const days = Number(lastOfMonth(date.slice(0, 7)).slice(8, 10));
+  const day = nonNegative(monthlySalary).div(days);
+  const fee = part === "half" ? day.div(2) : day;
+  return fee.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toFixed(2);
 }
 
 /** Cash Pabe (D25): salary still to pay after recovery. */

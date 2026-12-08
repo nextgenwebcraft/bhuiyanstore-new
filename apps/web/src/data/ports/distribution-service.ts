@@ -1,4 +1,6 @@
 import type {
+  AbsentDayPartId,
+  AbsentFee,
   CompanyCreateRequest,
   CompanyUpsertRequest,
   CompanyWorkspace,
@@ -185,6 +187,12 @@ export interface DistributionService {
     month: string,
     options?: RequestOptions,
   ): Promise<MonthlySummary>;
+  /** D162: suggested অনুপস্থিতি ফি of one person for one day (half or full). */
+  getAbsentFee(
+    companyId: string,
+    query: { staffId: string; date: string; part: AbsentDayPartId },
+    options?: RequestOptions,
+  ): Promise<AbsentFee>;
   /** D149 History → বেতন ইতিহাস: posted salary lines of one year. */
   getSalaryHistory(
     companyId: string,

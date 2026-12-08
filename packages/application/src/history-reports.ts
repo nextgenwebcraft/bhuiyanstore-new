@@ -85,12 +85,12 @@ export async function getMonthlySummary(
             date: { gte: toDbDate(start), lte: toDbDate(to) },
             kind: { in: KHOROCH_KINDS },
           },
-          select: { kind: true, amount: true, staffId: true },
+          select: { kind: true, amount: true, staffId: true, expenseCategoryId: true },
         })
       : [];
 
   const staffIds = [...new Set(entries.flatMap((e) => (e.staffId ? [e.staffId] : [])))];
-  const [assignments, staffRows, tenantRoles, pending] = await Promise.all([
+  const [assignments, staffRows, tenantRoles, pending, monthlyCategories] = await Promise.all([
     ctx.db.staffAssignment.findMany({
       where: {
         staffId: { in: staffIds },
@@ -112,6 +112,12 @@ export async function getMonthlySummary(
     access.permissions.includes("compensation.view")
       ? unpostedSalaryCount(ctx.db, companyId, month)
       : Promise.resolve(0),
+    // D162: গোডাউন ভাড়া, গ্যারেজ ভাড়া, বিদ্যুৎ বিল (kind monthly) get their own lines.
+    ctx.db.expenseCategory.findMany({
+      where: { tenantId: access.company.tenantId, kind: "monthly" },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, active: true },
+    }),
   ]);
   const roleOf = new Map<string, StaffRoleRef>();
   for (const a of assignments) {
@@ -124,9 +130,17 @@ export async function getMonthlySummary(
       kind: e.kind as MoneyKind,
       amount: plain(e.amount),
       ...(e.staffId ? { staffId: e.staffId } : {}),
+      ...(e.expenseCategoryId ? { categoryId: e.expenseCategoryId } : {}),
     })),
     roleOf,
+    monthlyCategories.map((c) => c.id),
   );
+  const categoryName = new Map(monthlyCategories.map((c) => [c.id, c]));
+  const monthlyCosts = khoroch.categories.flatMap((line) => {
+    const category = categoryName.get(line.categoryId);
+    if (!category || (!category.active && toDecimal(line.amount).isZero())) return [];
+    return [{ categoryId: line.categoryId, name: category.name, amount: line.amount }];
+  });
   const found = new Map(khoroch.roles.map((r) => [r.roleId, r]));
   const empty = { salary: "0.00", expenses: "0.00", total: "0.00", staff: [] };
   const roles = [
@@ -153,6 +167,8 @@ export async function getMonthlySummary(
     commission: summary.commission,
     salesProfit: roundSettlement(salesProfit),
     operatingCost: khoroch.operating,
+    monthlyCosts,
+    audit: khoroch.audit,
     roles,
     staffTotal: khoroch.staffTotal,
     netProfit: monthNetProfit(salesProfit, khoroch),

@@ -385,6 +385,7 @@ export const moneyEntryKinds = [
   "rebateClaim",
   "companyCheckPayment",
   "monthlyExpense",
+  "auditExpense",
 ] as const;
 
 export type MoneyEntryKind = (typeof moneyEntryKinds)[number];
@@ -453,6 +454,8 @@ export const moneyKindPermission: Record<MoneyEntryKind, PermissionId> = {
   rebateClaim: "payment.post",
   companyCheckPayment: "payment.post",
   monthlyExpense: "payment.post",
+  /** D162 অডিট: Super Admin and Manager (a DSR login is refused in the use case). */
+  auditExpense: "payment.post",
 };
 
 /** Kinds that need an expense category. */
@@ -516,6 +519,11 @@ export const moneyEntryPostRequestSchema = z
      * Scopes that sheet's cash check; null for entries made anywhere else.
      */
     sheetStaffId: idSchema.nullable().default(null),
+    /**
+     * Free text kept on the entry: the reason of an অডিট (required there, D162) or the হাফ ডে /
+     * ফুল ডে of an absent fee. Empty for most kinds.
+     */
+    note: z.string().trim().max(200, "validation.note.tooLong").default(""),
   })
   .superRefine((value, ctx) => {
     if (value.newShop !== null) {
@@ -528,6 +536,9 @@ export const moneyEntryPostRequestSchema = z
       } else if (!newShopKinds.includes(value.kind)) {
         ctx.addIssue({ code: "custom", path: ["newShop"], message: "validation.shop.notForKind" });
       }
+    }
+    if (value.kind === "auditExpense" && value.note === "") {
+      ctx.addIssue({ code: "custom", path: ["note"], message: "validation.audit.reasonRequired" });
     }
     if (value.kind === "rebateClaim") {
       if (value.pieces === undefined) {
@@ -567,6 +578,8 @@ export const moneyEntrySchema = z.object({
   dsrDayId: idSchema.nullable(),
   /** The SR sheet the entry was entered on; null when it was not entered on a daily sheet. */
   sheetStaffId: idSchema.nullable(),
+  /** The entry's note (অডিট reason, absent fee day part); empty when none. */
+  note: z.string(),
   status: z.enum(documentStatuses),
   createdAt: z.string(),
   reversedAt: z.string().nullable(),

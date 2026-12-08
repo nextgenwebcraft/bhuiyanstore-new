@@ -11,6 +11,25 @@ import { amountSchema, businessDateSchema, decimalStringSchema, idSchema } from 
 
 const money = decimalStringSchema;
 
+/** D162: the part of a day an absent fee is for. */
+export const absentDayParts = ["half", "full"] as const;
+export type AbsentDayPartId = (typeof absentDayParts)[number];
+
+/**
+ * D162: the suggested absent fee of one person for one day (`@bsd/domain` `absentDayFee`):
+ * monthly salary (salary master, else last payroll) ÷ the days of the month, half for a half day.
+ * `amount` is null when the person has no salary. Needs `compensation.view`.
+ */
+export const absentFeeSchema = z.object({
+  staffId: idSchema,
+  date: businessDateSchema,
+  part: z.enum(absentDayParts),
+  monthlySalary: money.nullable(),
+  daysInMonth: z.number().int().min(28).max(31),
+  amount: money.nullable(),
+});
+export type AbsentFee = z.infer<typeof absentFeeSchema>;
+
 export const staffAccountKinds = ["distributor", "sr"] as const;
 export type StaffAccountKind = (typeof staffAccountKinds)[number];
 

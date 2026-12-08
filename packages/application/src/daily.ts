@@ -1385,16 +1385,21 @@ async function assertDateHandoverEditable(
 }
 
 /**
- * D155: মাসিক খরচ is not paid from the day's sales cash, so the date's হাতে জমা (D114) does not
- * lock it; only a closed month does (postingGuard).
+ * D155 মাসিক খরচ and D162 অডিট: entered on their own বেতন ও খরচ page, profit only. They are not
+ * paid from the day's sales cash, so the date's হাতে জমা (D114) does not lock them (only a closed
+ * month does, postingGuard), they never go on a daily sheet and a row keeps its kind on correct.
  */
+const PAGE_EXPENSE_KINDS: ReadonlySet<MoneyEntryKind> = new Set(["monthlyExpense", "auditExpense"]);
+
 function handoverBound(kind: MoneyEntryKind): boolean {
-  return kind !== "monthlyExpense";
+  return !PAGE_EXPENSE_KINDS.has(kind);
 }
 
-/** D155: Super Admin and Manager enter মাসিক খরচ; a DSR login never does. */
+/** D155/D162: Super Admin and Manager enter মাসিক খরচ and অডিট; a DSR login never does. */
 function assertMonthlyExpenseActor(access: CompanyAccess, kind: MoneyEntryKind) {
-  if (kind === "monthlyExpense" && access.loginRoleKind === "dsr") throw new AppError("FORBIDDEN");
+  if (PAGE_EXPENSE_KINDS.has(kind) && access.loginRoleKind === "dsr") {
+    throw new AppError("FORBIDDEN");
+  }
 }
 
 /** D112: DSR may not change issued/summary qty; only return/damage/commission (and related money). */
@@ -1705,8 +1710,8 @@ const CATEGORY_KINDS = new Set<MoneyEntryKind>(moneyCategoryKinds);
 const PRODUCT_KINDS = new Set<MoneyEntryKind>(moneyProductKinds);
 const ALLOCATION_KINDS = new Set<MoneyEntryKind>(moneyAllocationKinds);
 const MARKET_KINDS = new Set<MoneyEntryKind>(["marketDueNew", "marketDueCollected"]);
-/** D123 shop due rows and D155 মাসিক খরচ may be deleted outright. */
-const DELETABLE_KINDS = new Set<MoneyEntryKind>([...MARKET_KINDS, "monthlyExpense"]);
+/** D123 shop due rows, D155 মাসিক খরচ and D162 অডিট may be deleted outright. */
+const DELETABLE_KINDS = new Set<MoneyEntryKind>([...MARKET_KINDS, ...PAGE_EXPENSE_KINDS]);
 const SR_LOAN_TYPE_KINDS = new Set<MoneyEntryKind>(srLoanTypeKinds);
 
 const moneyInclude = {
@@ -1738,6 +1743,7 @@ function toMoneyEntry(row: MoneyRow): MoneyEntry {
     payrollRunId: row.payrollRunId,
     dsrDayId: row.dsrDayId,
     sheetStaffId: row.sheetStaffId,
+    note: row.note,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
     reversedAt: iso(row.reversedAt),
@@ -1834,8 +1840,8 @@ function parseMoneyPostRequest(input: unknown): MoneyPostParsed {
     // companyCheckPayment is posted only via postCompanyCheckPayment (D129).
     throw invalid("kind", "validation.daily.kindRetired");
   }
-  // D155: মাসিক খরচ is entered on its own page, never on an SR's daily sheet.
-  if (request.kind === "monthlyExpense" && request.sheetStaffId) {
+  // D155/D162: মাসিক খরচ and অডিট are entered on their own page, never on an SR's daily sheet.
+  if (PAGE_EXPENSE_KINDS.has(request.kind) && request.sheetStaffId) {
     throw invalid("sheetStaffId", "validation.money.monthlyNotOnSheet");
   }
   const effect = MONEY_KIND_EFFECTS[request.kind];
@@ -1988,6 +1994,7 @@ async function insertMoneyEntry(
       allocShortage: allocation?.shortage ?? null,
       srLoanType: request.srLoanType,
       sheetStaffId: request.sheetStaffId,
+      note: request.note,
       createdById: ctx.actor.userId,
     },
     include: moneyInclude,
@@ -2082,8 +2089,12 @@ export async function correctMoneyEntry(
         assertMoneyEntryReversible(row);
         const date = fromDbDate(row.date);
         if (request.date !== date) throw invalid("date", "validation.money.correctDateFixed");
-        // D155: a মাসিক খরচ row stays one, and a daily row does not become one.
-        if ((row.kind === "monthlyExpense") !== (request.kind === "monthlyExpense")) {
+        // D155/D162: a মাসিক খরচ or অডিট row stays that kind; no other row becomes one.
+        const rowKind = row.kind as MoneyEntryKind;
+        if (
+          (PAGE_EXPENSE_KINDS.has(rowKind) || PAGE_EXPENSE_KINDS.has(request.kind)) &&
+          rowKind !== request.kind
+        ) {
           throw invalid("kind", "validation.money.monthlyKindFixed");
         }
         await postingGuard(tx, companyId, date, { beforeCutoff: row.kind === "rebateClaim" });

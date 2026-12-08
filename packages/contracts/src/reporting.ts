@@ -279,8 +279,17 @@ export const monthlySummarySchema = z.object({
   commission: decimalStringSchema,
   /** বিক্রয় লাভ (dashboard salesProfit), the base the khoroch come off. */
   salesProfit: decimalStringSchema,
-  /** Category expenses with no staff. */
+  /** Category expenses with no staff, minus the `monthlyCosts` categories and অডিট (D162). */
   operatingCost: decimalStringSchema,
+  /**
+   * D162: one line per `monthly` expense category (গোডাউন ভাড়া, গ্যারেজ ভাড়া, বিদ্যুৎ বিল): active
+   * ones always (zero kept), inactive ones only with an amount. Old daily-sheet rows count too.
+   */
+  monthlyCosts: z.array(
+    z.object({ categoryId: idSchema, name: z.string(), amount: decimalStringSchema }),
+  ),
+  /** D162: Σ অডিট (`auditExpense`) of the month. */
+  audit: decimalStringSchema,
   /** One row per non-SR staff role of the tenant (zero rows kept), then any other role found. */
   roles: z.array(
     z.object({
@@ -293,7 +302,7 @@ export const monthlySummarySchema = z.object({
     }),
   ),
   staffTotal: decimalStringSchema,
-  /** salesProfit − operatingCost − staffTotal. */
+  /** salesProfit − operatingCost − Σ monthlyCosts − audit − staffTotal. */
   netProfit: decimalStringSchema,
   /** The dashboard's নিট প্রফিট for the same month (cash-based staff cost), for comparison. */
   dashboardNetProfit: decimalStringSchema,

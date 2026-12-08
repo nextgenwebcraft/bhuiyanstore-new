@@ -6,6 +6,8 @@ Evidence-based progress. Mark an item done only with evidence.
 
 The canonical plan is now [PLAN.md](PLAN.md). The owner approved backend integration (D30).
 
+**2026-12-08** ([manifest](../changes/2026-12-08-absent-day-audit-summary-lines.yaml)): D162 — অনুপস্থিতি ফি হাফ ডে / ফুল ডে with the amount filled from salary ÷ days of the month (editable); মাসিক সারসংক্ষেপ shows গোডাউন ভাড়া, গ্যারেজ ভাড়া, বিদ্যুৎ বিল and অডিট on their own lines (net profit unchanged; dashboard অপারেটিং খরচ unchanged, card links there); new বেতন ও খরচ → অডিট page (`auditExpense`, net profit only). Migration `20261208010000_audit_expense` (apply before deploy).
+
 **2026-12-08** ([manifest](../changes/2026-12-08-dashboard-targets-past-period.yaml)): D161 — dashboard target widgets follow a past period (গত মাস / past custom range): pinned, non-archived targets overlapping the range, whole-window progress, max two, «মেয়াদ শেষ» badge, ended card opens History → টার্গেট. আজ / এই মাস unchanged. No migration.
 
 **2026-12-08** ([manifest](../changes/2026-12-08-engine-run-cache.yaml)): T20 — month-engine runs reused in process to cut Vercel Fluid Active CPU: `computeMonth` memo by input hash + range input reused while a row fingerprint (count + id/xmin hash) is unchanged; copies handed out; never inside a write transaction; `BSD_ENGINE_CACHE=off` disables. `engine-snapshot` before/after byte-identical; repeat `runLedger` CPU 123→10 ms / 215→6 ms. No migration.

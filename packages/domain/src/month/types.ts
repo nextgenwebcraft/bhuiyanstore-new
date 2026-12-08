@@ -271,7 +271,9 @@ export type MoneyKind =
   /** D129: cash out to repay a company cheque due; does not touch companyPayable. */
   | "companyCheckPayment"
   /** D155: monthly operating cost (godown/garage rent, electricity): profit only, no cash. */
-  | "monthlyExpense";
+  | "monthlyExpense"
+  /** D162: অডিট cost: profit only, no cash, no category. */
+  | "auditExpense";
 
 /** The owed buckets in recovery/allocation order: advance, then loan, then shortage. */
 export const owedBuckets = ["advance", "loan", "shortage"] as const;
