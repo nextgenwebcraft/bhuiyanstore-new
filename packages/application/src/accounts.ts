@@ -85,7 +85,12 @@ export async function getStaffStatement(
   const rows = refs.length
     ? await ctx.db.moneyEntry.findMany({
         where: { id: { in: refs }, tenantId: access.company.tenantId },
-        select: { id: true, payrollRunId: true, srLoanType: true },
+        select: {
+          id: true,
+          payrollRunId: true,
+          srLoanType: true,
+          payrollRun: { select: { month: true } },
+        },
       })
     : [];
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -136,6 +141,7 @@ export async function getStaffStatement(
         kind: e.kind,
         amount: e.amount,
         payrollRunId: row?.payrollRunId ?? null,
+        payrollMonth: row?.payrollRun?.month ?? null,
         srLoanType: row?.srLoanType ?? null,
         change: e.change,
         balances: e.balances,

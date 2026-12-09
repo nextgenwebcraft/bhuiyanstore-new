@@ -58,6 +58,8 @@ export const staffStatementLineSchema = z.object({
   kind: z.enum(moneyEntryKinds),
   amount: money,
   payrollRunId: idSchema.nullable(),
+  /** D163: the month (YYYY-MM) of that payroll run, e.g. last month's salary paid this month. */
+  payrollMonth: z.string().nullable(),
   /** D42: the SR loan type of an SR loan or repayment. */
   srLoanType: z.enum(srLoanTypes).nullable(),
   change: staffBalancesSchema,

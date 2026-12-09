@@ -1806,6 +1806,10 @@ export const bn = {
   "staffStatement.salary.cash": "পাবে",
   "staffStatement.salary.carry":
     "বেতনের চেয়ে পাওনা বেশি — বাকি {amount} পরের মাসের বেতন থেকে কাটা হবে",
+  "staffStatement.lastMonth": "গত মাসের",
+  "staffStatement.payroll.salaryPaid": "{month} মাসের বেতন হাতে দেওয়া হলো",
+  "staffStatement.payroll.salaryAccrual": "{month} মাসের বেতন যোগ হলো",
+  "staffStatement.payroll.salaryRecovery": "{month} মাসের বেতন থেকে পাওনা কাটা হলো",
   "staffStatement.explain.staffAdvance": "নগদ অগ্রিম দেওয়া হলো",
   "staffStatement.explain.staffLoan": "ঋণ দেওয়া হলো",
   "staffStatement.explain.staffShortage": "হিসাবে টাকা কম জমা দিয়েছে (শর্ট)",

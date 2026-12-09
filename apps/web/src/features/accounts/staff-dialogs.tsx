@@ -1,25 +1,17 @@
 "use client";
 
-import type {
-  ReportRange,
-  StaffAccountKind,
-  StaffBalanceKey,
-  StaffStatement,
-  StaffStatementLine,
-} from "@bsd/contracts";
+import type { ReportRange, StaffStatement, StaffStatementLine } from "@bsd/contracts";
+import { firstOfMonth, lastOfMonth, monthOf, shiftMonth } from "@bsd/domain";
 import { formatBusinessDate, formatMonth, t, type TranslationKey } from "@bsd/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/button";
-import { presetRange } from "@/components/calendar-math";
-import { DatePicker, DateRangePicker, Popover } from "@/components/date-picker";
+import { DatePicker, MonthPicker, Popover } from "@/components/date-picker";
 import { Field } from "@/components/field";
 import { Icon } from "@/components/icons";
 import { QueryError } from "@/components/query-error";
 import { SummarySkeleton } from "@/components/skeleton";
 import { StatePanel } from "@/components/state-panel";
-import { describeError } from "@/data/ports/service-error";
 import { useStaffStatement } from "@/data/queries";
-import { useService } from "@/data/service-context";
 import {
   money,
   tableClass,
@@ -34,16 +26,7 @@ import { StaffCashEntry } from "@/features/daily/staff-cash-entry";
 import type { RowAction } from "@/features/reports/report-view";
 import { PrintButton, PrintHeader } from "@/features/shell/print";
 import { useCurrentWorkspace } from "@/features/shell/workspace-context";
-import { downloadBlob } from "@/lib/download";
 import { useToday } from "@/lib/today";
-
-/** Balance columns per account kind; SR accounts carry no salary (D18). */
-const KIND_KEYS: Record<StaffAccountKind, readonly StaffBalanceKey[]> = {
-  distributor: ["advance", "loan", "shortage", "credit", "salaryPayable"],
-  sr: ["srLoan", "owedToSr"],
-};
-
-const balanceLabel = (key: string) => t(`report.column.${key}` as TranslationKey);
 
 export type StaffPerson = { staffId: string; staffName: string };
 
@@ -76,36 +59,15 @@ const EXPLAIN: Partial<Record<StaffStatementLine["kind"], TranslationKey>> = {
   srOffset: "staffStatement.explain.srOffset",
 };
 
+/** D163: which month's salary a payroll line was (often last month's, paid this month). */
+const PAYROLL_EXPLAIN: Partial<Record<StaffStatementLine["kind"], TranslationKey>> = {
+  salaryPaid: "staffStatement.payroll.salaryPaid",
+  salaryAccrual: "staffStatement.payroll.salaryAccrual",
+  salaryRecovery: "staffStatement.payroll.salaryRecovery",
+};
+
 const isZero = (value: string) => !/[1-9]/.test(value);
 const abs = (value: string) => (value.startsWith("-") ? value.slice(1) : value);
-
-/** The changed owed buckets of one line, e.g. «শর্ট +১৮». */
-function BucketChips({
-  line,
-  keys,
-}: {
-  line: StaffStatementLine;
-  keys: readonly StaffBalanceKey[];
-}) {
-  const moved = keys.filter((k) => !isZero(line.change[k]));
-  if (moved.length === 0) return null;
-  return (
-    <div className="mt-1 flex flex-wrap gap-1">
-      {moved.map((k) => {
-        const change = line.change[k];
-        return (
-          <span
-            key={k}
-            className="rounded-full border border-border bg-surface-muted px-2 py-0.5 text-xs text-text-muted tabular-nums"
-          >
-            {balanceLabel(k)} {change.startsWith("-") ? "−" : "+"}
-            {money(abs(change))}
-          </span>
-        );
-      })}
-    </div>
-  );
-}
 
 /** D163: বেতন − অনুপস্থিতি ফি − আমাদের পাওনা = পাবে, the বিবরণী's one row under the table. */
 function SalaryRow({ salary }: { salary: NonNullable<StaffStatement["salary"]> }) {
@@ -140,8 +102,6 @@ function SalaryRow({ salary }: { salary: NonNullable<StaffStatement["salary"]> }
 }
 
 function StatementBody({ statement }: { statement: StaffStatement }) {
-  const keys = KIND_KEYS[statement.kind].filter((k) => k !== "salaryPayable" && k !== "credit");
-
   if (statement.lines.length === 0 && !statement.salary) return <Empty text={t("report.empty")} />;
   return (
     <TableScroller>
@@ -179,12 +139,23 @@ function StatementBody({ statement }: { statement: StaffStatement }) {
             const change = line.owesUsChange;
             const up = !change.startsWith("-") && !isZero(change) ? change : null;
             const down = change.startsWith("-") && !isZero(change) ? abs(change) : null;
-            const explain = EXPLAIN[line.kind];
+            const payrollExplain = line.payrollMonth ? PAYROLL_EXPLAIN[line.kind] : undefined;
+            const lastMonth =
+              line.payrollMonth !== null &&
+              line.payrollMonth === shiftMonth(monthOf(line.date), -1);
+            const explanation =
+              payrollExplain && line.payrollMonth
+                ? t(payrollExplain).replace("{month}", formatMonth(line.payrollMonth))
+                : (() => {
+                    const key = EXPLAIN[line.kind];
+                    return key ? t(key) : null;
+                  })();
             return (
               <tr key={line.entryId ?? index} className="border-t border-border align-top">
                 <td className={`${tdClass} whitespace-nowrap`}>{formatBusinessDate(line.date)}</td>
                 <td className={tdClass}>
                   <div className="font-medium">
+                    {lastMonth ? `${t("staffStatement.lastMonth")} ` : null}
                     {t(`money.kind.${line.kind}` as TranslationKey)}
                     {line.srLoanType ? (
                       <span className="font-normal text-text-muted">
@@ -193,13 +164,12 @@ function StatementBody({ statement }: { statement: StaffStatement }) {
                       </span>
                     ) : null}
                   </div>
-                  {explain || line.payrollRunId ? (
+                  {explanation || line.payrollRunId ? (
                     <div className="text-xs text-text-muted">
-                      {explain ? t(explain) : null}
-                      {line.payrollRunId ? ` · ${t("payroll.fromRun")}` : null}
+                      {explanation}
+                      {line.payrollRunId && !payrollExplain ? ` · ${t("payroll.fromRun")}` : null}
                     </div>
                   ) : null}
-                  <BucketChips line={line} keys={keys} />
                 </td>
                 <td className={tdNum}>{money(line.amount)}</td>
                 <td className={`${tdNum} ${up ? "text-error" : ""}`}>
@@ -275,12 +245,12 @@ export function StaffDialog({
       className="m-auto w-full max-w-5xl rounded-2xl border border-border bg-surface p-0 text-text shadow-raised"
     >
       <div className="flex flex-col gap-4 p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4 sm:flex-nowrap">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold tracking-tight">{person.staffName}</h2>
             <p className="text-sm text-text-muted">{description}</p>
           </div>
-          <div className="flex flex-wrap gap-2 print:hidden">
+          <div className="flex shrink-0 flex-wrap gap-2 print:hidden">
             {actions}
             {printTitle ? <PrintButton /> : null}
             <Button onClick={() => ref.current?.close()}>{t("nav.close")}</Button>
@@ -367,55 +337,31 @@ export function EntryDialog({ person, onClose }: { person: StaffPerson; onClose:
 
 /** One person's ledger lines, date by date, with the running balance of every bucket (D73). */
 export function StatementDialog({ person, onClose }: { person: StaffPerson; onClose: () => void }) {
-  const { company, permissions } = useCurrentWorkspace();
-  const service = useService();
+  const { company } = useCurrentWorkspace();
   const today = useToday();
-  const [range, setRange] = useState(() => presetRange("thisMonth", today));
-  const [error, setError] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
-  const canExport = permissions.includes("report.export");
+  const current = monthOf(today);
+  const [month, setMonth] = useState(current);
+  // D163 (owner 2026-12-09): the বিবরণী covers one month (picked by month and year), up to today.
+  const monthEnd = lastOfMonth(month);
+  const range = { from: firstOfMonth(month), to: monthEnd > today ? today : monthEnd };
 
-  async function exportAs(format: "csv" | "xlsx") {
-    setError(undefined);
-    setBusy(true);
-    try {
-      const { file, fileName } = await service.downloadStaffStatement(
-        company.id,
-        person.staffId,
-        range,
-        format,
-      );
-      downloadBlob(file, fileName);
-    } catch (e) {
-      setError(describeError(e, []).form);
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  // D163 (owner 2026-12-09): no CSV / Excel export on the বিবরণী; print stays.
   return (
     <StaffDialog
       person={person}
       description={t("accounts.statementDescription")}
       printTitle={{ title: `${t("accounts.statement")} — ${person.staffName}`, range }}
       onClose={onClose}
-      actions={
-        canExport ? (
-          <>
-            <Button disabled={busy} onClick={() => void exportAs("csv")}>
-              {t("report.exportCsv")}
-            </Button>
-            <Button disabled={busy} onClick={() => void exportAs("xlsx")}>
-              {t("report.exportExcel")}
-            </Button>
-          </>
-        ) : null
-      }
     >
       <div className="print:hidden">
-        <DateRangePicker value={range} onChange={setRange} max={today} />
+        <MonthPicker
+          id="staff-statement-month"
+          value={month}
+          max={current}
+          label={t("monthlyExpense.month")}
+          onChange={setMonth}
+        />
       </div>
-      {error ? <StatePanel tone="error" title={error} /> : null}
       <Statement companyId={company.id} staffId={person.staffId} range={range} />
     </StaffDialog>
   );
