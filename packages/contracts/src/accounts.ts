@@ -58,10 +58,15 @@ export const staffStatementLineSchema = z.object({
   kind: z.enum(moneyEntryKinds),
   amount: money,
   payrollRunId: idSchema.nullable(),
+  /** D163: the month (YYYY-MM) of that payroll run, e.g. last month's salary paid this month. */
+  payrollMonth: z.string().nullable(),
   /** D42: the SR loan type of an SR loan or repayment. */
   srLoanType: z.enum(srLoanTypes).nullable(),
   change: staffBalancesSchema,
   balances: staffBalancesSchema,
+  /** D163: আমাদের পাওনা after the line and the line's signed change of it. */
+  owesUs: money,
+  owesUsChange: money,
 });
 export type StaffStatementLine = z.infer<typeof staffStatementLineSchema>;
 
@@ -74,8 +79,34 @@ export const staffStatementSchema = z.object({
   cutoffDate: businessDateSchema.nullable(),
   opening: staffBalancesSchema,
   closing: staffBalancesSchema,
+  /** আমাদের পাওনা and আমরা দেব at the end of the range. */
   owesUs: money,
   weOwe: money,
+  /** D163: আমাদের পাওনা at the start, and what rose / was cleared in the range. */
+  openingOwesUs: money,
+  owesUsAdded: money,
+  owesUsCleared: money,
+  /**
+   * D163: the last row — the range-end month's salary − absent fee − আমাদের পাওনা = ক্যাশ পাবে
+   * (payroll rules). Null for SR accounts and for viewers without salary access (D127).
+   */
+  salary: z
+    .object({
+      month: z.string(),
+      /** Whether the month's salary is posted (figures from the run) or still a proposal. */
+      posted: z.boolean(),
+      salary: money,
+      bonus: money,
+      absent: money,
+      owed: money,
+      recovery: money,
+      cash: money,
+      paid: money,
+      paidDate: businessDateSchema.nullable(),
+      remaining: money,
+      carry: money,
+    })
+    .nullable(),
   lines: z.array(staffStatementLineSchema),
 });
 export type StaffStatement = z.infer<typeof staffStatementSchema>;

@@ -317,6 +317,44 @@ describe("company balance parts, order funding and investment (D63)", () => {
     ]);
   });
 
+  it("adds পুরোনো ড্যামেজ money to the damage part and the company balance (D163)", () => {
+    const out = run({ companyPayable: "0", companyDamageBalance: "1000" }, [
+      { date: "2026-11-01", money: [{ kind: "companyDamage", amount: "2500" }] },
+      // Same day: the order may already use it, like a damage money return (D63).
+      {
+        date: "2026-11-02",
+        money: [{ kind: "companyDamage", amount: "500" }],
+        products: { A: { orders: [order("4", ["damage"])] } },
+      },
+    ]);
+    expect(out.companyEntries.find((e) => e.kind === "damage")).toMatchObject({
+      amount: "2500",
+      balance: "-2500",
+      damageBalance: "3500",
+    });
+    expect(out.companyEntries.find((e) => e.kind === "order")).toMatchObject({
+      fromDamage: "4000",
+      fromDeposit: "0",
+    });
+    expect(out.month.companyPayable).toMatchObject({
+      damageRefunds: "3000",
+      damageBalance: "0",
+      closing: "1000",
+    });
+    // No cash, cash book, stock or profit effect.
+    expect(out.month.profit.net).toBe("0");
+    expect(out.month.cashLeftTotal).toBe("0");
+    expect(out.month.cashBook.every((a) => a.closing === "0")).toBe(true);
+    expect(
+      companyStatement(out.companyEntries)
+        .filter((line) => line.kind === "damage")
+        .map((line) => [line.credit, line.debit]),
+    ).toEqual([
+      ["0", "2500"],
+      ["0", "500"],
+    ]);
+  });
+
   it("gathers orders posted together into one group in the statement", () => {
     const out = computeMonth({
       products: [

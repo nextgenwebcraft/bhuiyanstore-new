@@ -159,9 +159,9 @@ describe("staff cost (D67)", () => {
       oldDuesCollected: "0",
     });
     expect(sales.cashInHand).toBe("9750.00");
-    expect(dashboardDamageTotal({ lots: [{ rate: "50", pieces: "10" }], depositValue: "100" })).toBe(
-      "600.00",
-    );
+    expect(
+      dashboardDamageTotal({ lots: [{ rate: "50", pieces: "10" }], depositValue: "100" }),
+    ).toBe("600.00");
     expect(sales.cashInHand).toBe("9750.00");
   });
 

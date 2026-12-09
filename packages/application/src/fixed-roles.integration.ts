@@ -11,6 +11,7 @@ import {
   correctMoneyEntry,
   deleteMoneyEntry,
   getDashboardSummary,
+  getDayView,
   postDsrDay,
   postMoneyEntry,
   saveDsrDay,
@@ -543,6 +544,60 @@ describe("D155: মাসিক খরচ", () => {
     await deleteMoneyEntry(managerCtx, company, corrected.id);
     const gone = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
     expect(gone.expenses).toBe(before.expenses);
+  });
+});
+
+describe("D163: পুরোনো ড্যামেজ", () => {
+  const diff = (a?: string, b?: string) =>
+    toDecimal(a ?? "0")
+      .sub(toDecimal(b ?? "0"))
+      .toFixed(2);
+
+  it("raises ড্যামেজ ব্যালান্স and কোম্পানিতে জমা; no cash or profit; Manager enters", async () => {
+    // 2026-11-02 is হাতে জমা-locked (pending) by the D114 test above.
+    const moneyDay = "2026-11-02";
+    const mamunUser = must(await db.user.findFirst({ where: { email: "mamun@example.test" } }));
+    const jamalUser = must(await db.user.findFirst({ where: { email: "jamal@example.test" } }));
+    const dsrCtx = contextFor(db, {
+      userId: mamunUser.id,
+      tenantId: admin.tenantId,
+      isSuperAdmin: false,
+    });
+    const managerCtx = contextFor(db, {
+      userId: jamalUser.id,
+      tenantId: admin.tenantId,
+      isSuperAdmin: false,
+    });
+    const damage = { date: moneyDay, kind: "companyDamage" } as const;
+    const company0 = must((await getDayView(ctx, company, moneyDay)).company);
+    const dash0 = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
+
+    await expectCode(postMoneyEntry(dsrCtx, company, { ...damage, amount: "1" }), "FORBIDDEN");
+    await expectField(
+      postMoneyEntry(ctx, company, { ...damage, amount: "1", sheetStaffId: id.mamun }),
+      "sheetStaffId",
+      "validation.money.monthlyNotOnSheet",
+    );
+    const entry = await postMoneyEntry(managerCtx, company, { ...damage, amount: "750" });
+
+    const company1 = must((await getDayView(ctx, company, moneyDay)).company);
+    expect(diff(company1.damageBalance, company0.damageBalance)).toBe("750.00");
+    expect(diff(company1.balance, company0.balance)).toBe("750.00");
+    const dash1 = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
+    expect(diff(dash1.damageTotal, dash0.damageTotal)).toBe("750.00");
+    expect(dash1.netProfit).toBe(dash0.netProfit);
+    expect(dash1.cashInHand).toBe(dash0.cashInHand);
+
+    const corrected = await correctMoneyEntry(managerCtx, company, entry.id, {
+      ...damage,
+      amount: "800",
+    });
+    const company2 = must((await getDayView(ctx, company, moneyDay)).company);
+    expect(diff(company2.damageBalance, company0.damageBalance)).toBe("800.00");
+    await deleteMoneyEntry(managerCtx, company, corrected.id);
+    const company3 = must((await getDayView(ctx, company, moneyDay)).company);
+    expect(company3.damageBalance).toBe(company0.damageBalance);
+    expect(company3.balance).toBe(company0.balance);
   });
 });
 

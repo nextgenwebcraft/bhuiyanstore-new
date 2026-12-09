@@ -75,7 +75,8 @@ function singleLine(entry: CompanyEntryResult): CompanyStatementLine {
     entry.kind === "deposit" ||
     entry.kind === "incentive" ||
     entry.kind === "rebate" ||
-    entry.kind === "damageRefund";
+    entry.kind === "damageRefund" ||
+    entry.kind === "damage";
   return {
     date: entry.date,
     kind: entry.kind,

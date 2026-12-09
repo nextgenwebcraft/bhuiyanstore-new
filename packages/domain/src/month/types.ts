@@ -273,7 +273,9 @@ export type MoneyKind =
   /** D155: monthly operating cost (godown/garage rent, electricity): profit only, no cash. */
   | "monthlyExpense"
   /** D162: অডিট cost: profit only, no cash, no category. */
-  | "auditExpense";
+  | "auditExpense"
+  /** D163: পুরোনো ড্যামেজ money the company owes us: raises the damage part, no cash. */
+  | "companyDamage";
 
 /** The owed buckets in recovery/allocation order: advance, then loan, then shortage. */
 export const owedBuckets = ["advance", "loan", "shortage"] as const;
@@ -681,6 +683,8 @@ export type CompanyEntryKind =
   | "incentive"
   | "rebate"
   | "damageRefund"
+  /** D163: পুরোনো ড্যামেজ money (no product), same effect as `damageRefund`. */
+  | "damage"
   | "freeGoods"
   | "replacement"
   | "investment";

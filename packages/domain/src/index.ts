@@ -165,6 +165,8 @@ export {
   proposeRecovery,
   recoveryTotal,
   salaryAfterAbsence,
+  salaryPreview,
+  type SalaryPreview,
   type OwedInput,
   type Recovery,
   type RecoveryIssue,
@@ -181,5 +183,11 @@ export {
   type DamageLineProgress,
   type DamageOrigin,
 } from "./month/damage-case";
+export {
+  staffNet,
+  staffStatementView,
+  type StaffStatementView,
+  type StaffStatementViewLine,
+} from "./month/staff-statement";
 export type * from "./month/types";
 export { companyFunds, owedBuckets } from "./month/types";
