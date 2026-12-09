@@ -40,14 +40,17 @@ describe("staff statement view (D163)", () => {
 });
 
 describe("salary preview on the বিবরণী (D163)", () => {
-  it("salary − absent fee − আমাদের পাওনা = ক্যাশ পাবে", () => {
+  it("before payroll: salary − absent fee − আমাদের পাওনা = ক্যাশ পাবে", () => {
     expect(salaryPreview({ salary: "11000", absent: "366.66", owed: { shortage: "360" } })).toEqual(
       {
         salary: "11000",
+        bonus: "0",
         absent: "366.66",
         owed: "360",
         recovery: "360",
         cash: "10273.34",
+        paid: "0",
+        remaining: "10273.34",
         carry: "0",
       },
     );
@@ -57,5 +60,19 @@ describe("salary preview on the বিবরণী (D163)", () => {
     expect(
       salaryPreview({ salary: "5000", absent: "1000", owed: { advance: "3000", loan: "2500" } }),
     ).toMatchObject({ owed: "5500", recovery: "4000", cash: "0", carry: "1500" });
+  });
+
+  it("after payroll: the run's bonus and recovery, minus what was paid, leaves nothing", () => {
+    // November: 11,000 + 500 bonus, 2,763 recovered, 8,737 paid on 9 December.
+    expect(
+      salaryPreview({
+        salary: "11000",
+        absent: "0",
+        bonus: "500",
+        owed: { advance: "1000", shortage: "1763" },
+        recovery: { advance: "1000", loan: "0", shortage: "1763" },
+        paid: "8737",
+      }),
+    ).toMatchObject({ recovery: "2763", cash: "8737", paid: "8737", remaining: "0", carry: "0" });
   });
 });

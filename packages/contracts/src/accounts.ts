@@ -93,11 +93,17 @@ export const staffStatementSchema = z.object({
   salary: z
     .object({
       month: z.string(),
+      /** Whether the month's salary is posted (figures from the run) or still a proposal. */
+      posted: z.boolean(),
       salary: money,
+      bonus: money,
       absent: money,
       owed: money,
       recovery: money,
       cash: money,
+      paid: money,
+      paidDate: businessDateSchema.nullable(),
+      remaining: money,
       carry: money,
     })
     .nullable(),

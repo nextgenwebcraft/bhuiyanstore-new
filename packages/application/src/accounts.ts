@@ -107,17 +107,34 @@ export async function getStaffStatement(
     access.loginRoleKind !== "dsr";
   const salaryMonth = range.to.slice(0, 7);
   const pay = showSalary ? await staffMonthSalary(ctx.db, companyId, staffId, salaryMonth) : null;
-  const salary =
-    pay && pay.salary !== null
+  const salary = !pay
+    ? null
+    : pay.posted
       ? {
           month: salaryMonth,
+          posted: true,
+          paidDate: pay.paidDate,
           ...salaryPreview({
             salary: pay.salary,
             absent: pay.absent,
-            owed: { advance: closing.advance, loan: closing.loan, shortage: closing.shortage },
+            owed: pay.owed,
+            bonus: pay.bonus,
+            recovery: pay.recovery,
+            paid: pay.paid,
           }),
         }
-      : null;
+      : pay.salary === null
+        ? null
+        : {
+            month: salaryMonth,
+            posted: false,
+            paidDate: null,
+            ...salaryPreview({
+              salary: pay.salary,
+              absent: pay.absent,
+              owed: { advance: closing.advance, loan: closing.loan, shortage: closing.shortage },
+            }),
+          };
   return staffStatementSchema.parse({
     staffId,
     staffName: person.name,

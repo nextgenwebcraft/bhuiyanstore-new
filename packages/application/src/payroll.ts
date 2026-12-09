@@ -184,20 +184,62 @@ async function proposedSalaries(db: Db, companyId: string, month: string) {
   }));
 }
 
+export type StaffMonthSalary =
+  | { posted: false; salary: string | null; absent: string }
+  | {
+      posted: true;
+      salary: string;
+      bonus: string;
+      absent: string;
+      /** What the person owed when the salary was posted. */
+      owed: Owed;
+      recovery: Owed;
+      /** Σ salary handed over for this run and the last date it was. */
+      paid: string;
+      paidDate: string | null;
+    };
+
 /**
- * D163: one person's salary and absent fees for a month, as payroll proposes them (salary master,
- * else last payroll; Σ posted absent fees in the company). Salary null when there is none.
+ * D163: one person's salary for a month, for the বিবরণী's last row. Once the month's payroll is
+ * posted for the person: the run's salary, bonus, absent fee, recovery and what was paid. Before
+ * that: the salary payroll would propose (salary master, else last payroll) and Σ posted absent
+ * fees in the company; salary null when there is none.
  */
 export async function staffMonthSalary(
   db: Db,
   companyId: string,
   staffId: string,
   month: string,
-): Promise<{ salary: string | null; absent: string }> {
+): Promise<StaffMonthSalary> {
+  const run = await liveRun(db, companyId, month);
+  const runLine = run?.lines.find((l) => l.staffId === staffId);
+  const snapshot = runLine ? snapshotOf(runLine) : null;
+  if (run && runLine && snapshot) {
+    const accrual = (await runPostings(db, run.id)).get(staffId)?.accrual ?? "0";
+    const salary = plain(runLine.salary);
+    const bonus = plain(runLine.attendanceBonus);
+    const payments = await db.moneyEntry.findMany({
+      where: { payrollRunId: run.id, staffId, kind: "salaryPaid", status: "posted" },
+      select: { amount: true, date: true },
+      orderBy: { date: "asc" },
+    });
+    const last = payments.at(-1);
+    return {
+      posted: true,
+      salary,
+      bonus,
+      // D159: accrual = salary − absent + bonus, so the absent fee is derived from it.
+      absent: roundSettlement(toDecimal(salary).add(bonus).sub(toDecimal(accrual))),
+      owed: snapshot,
+      recovery: recoveryOf(runLine),
+      paid: sumAmounts(["0", ...payments.map((p) => plain(p.amount))]),
+      paidDate: last ? fromDbDate(last.date) : null,
+    };
+  }
   const person = (await proposedSalaries(db, companyId, month)).find((p) => p.id === staffId);
   const absent = (await absentFees(db, companyId, month)).get(staffId) ?? "0";
   const salary = person && toDecimal(person.salary).gt(0) ? person.salary : null;
-  return { salary, absent };
+  return { posted: false, salary, absent };
 }
 
 function line(input: {

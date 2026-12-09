@@ -71,6 +71,7 @@ const abs = (value: string) => (value.startsWith("-") ? value.slice(1) : value);
 
 /** D163: বেতন − অনুপস্থিতি ফি − আমাদের পাওনা = পাবে, the বিবরণী's one row under the table. */
 function SalaryRow({ salary }: { salary: NonNullable<StaffStatement["salary"]> }) {
+  const paid = !isZero(salary.paid);
   return (
     <tr className="border-t-2 border-border bg-surface-muted/50">
       <td className={tdClass} colSpan={6}>
@@ -81,16 +82,39 @@ function SalaryRow({ salary }: { salary: NonNullable<StaffStatement["salary"]> }
           <span>
             {t("staffStatement.salary.salary")} {money(salary.salary)}
           </span>
+          {!isZero(salary.bonus) ? (
+            <span className="text-success">
+              + {t("staffStatement.salary.bonus")} {money(salary.bonus)}
+            </span>
+          ) : null}
           <span className="text-error">
             − {t("staffStatement.salary.absent")} {money(salary.absent)}
           </span>
           <span className="text-error">
             − {t("staffStatement.salary.owed")} {money(salary.recovery)}
           </span>
-          <span className="text-base font-semibold text-success">
-            = {t("staffStatement.salary.cash")} {money(salary.cash)}
-          </span>
+          {paid ? (
+            <>
+              <span>
+                = {t("staffStatement.salary.total")} {money(salary.cash)}
+              </span>
+              <span className="text-error">
+                − {t("staffStatement.salary.paid")} {money(salary.paid)}
+                {salary.paidDate ? ` (${formatBusinessDate(salary.paidDate)})` : null}
+              </span>
+              <span className="text-base font-semibold text-success">
+                = {t("staffStatement.salary.remaining")} {money(salary.remaining)}
+              </span>
+            </>
+          ) : (
+            <span className="text-base font-semibold text-success">
+              = {t("staffStatement.salary.cash")} {money(salary.cash)}
+            </span>
+          )}
         </div>
+        {!salary.posted ? (
+          <p className="mt-1 text-xs text-text-muted">{t("staffStatement.salary.proposed")}</p>
+        ) : null}
         {!isZero(salary.carry) ? (
           <p className="mt-1 text-xs text-text-muted">
             {t("staffStatement.salary.carry").replace("{amount}", money(salary.carry))}

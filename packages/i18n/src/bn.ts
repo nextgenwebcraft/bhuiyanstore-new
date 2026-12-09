@@ -1804,6 +1804,11 @@ export const bn = {
   "staffStatement.salary.absent": "অনুপস্থিতি ফি",
   "staffStatement.salary.owed": "আমাদের পাওনা",
   "staffStatement.salary.cash": "পাবে",
+  "staffStatement.salary.bonus": "হাজিরা বোনাস",
+  "staffStatement.salary.total": "মোট",
+  "staffStatement.salary.paid": "দেওয়া হয়েছে",
+  "staffStatement.salary.remaining": "আর পাবে",
+  "staffStatement.salary.proposed": "এই মাসের বেতন এখনো পরিশোধ হয়নি — এখনকার পাওনা ধরে হিসাব",
   "staffStatement.salary.carry":
     "বেতনের চেয়ে পাওনা বেশি — বাকি {amount} পরের মাসের বেতন থেকে কাটা হবে",
   "staffStatement.lastMonth": "গত মাসের",

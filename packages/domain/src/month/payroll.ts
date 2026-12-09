@@ -105,36 +105,54 @@ export function cashPayWithBonus(
 
 export type SalaryPreview = {
   salary: string;
+  /** D159 হাজিরা বোনাস (0 until the salary is posted with one). */
+  bonus: string;
   absent: string;
-  /** What we are owed now (advance + loan + shortage). */
+  /** What we were owed (now, or when the salary was posted): advance + loan + shortage. */
   owed: string;
-  /** The part of `owed` the month's salary can take (D25 recovery, capped at salary − absent). */
+  /** The part of `owed` taken from the salary (D25 recovery, capped at salary − absent). */
   recovery: string;
-  /** ক্যাশ পাবে: salary − absent − recovery, never negative. */
+  /** ক্যাশ পাবে: salary − absent − recovery + bonus, never negative. */
   cash: string;
+  /** Salary already handed over (`salaryPaid`). */
+  paid: string;
+  /** What the person still gets: cash − paid, never negative. */
+  remaining: string;
   /** What is still owed after the recovery (carries to the next month). */
   carry: string;
 };
 
 /**
- * D163: the বিবরণী's last row — the month's salary − absent fee − what we are owed = what the person
- * gets, with the payroll rules (D25 recovery order and cap, D67 absent fee). A preview only.
+ * D163: the বিবরণী's last row — the month's salary + bonus − absent fee − what we are owed = ক্যাশ
+ * পাবে, then − what was already paid = what the person still gets. Before the salary is posted the
+ * recovery is the payroll proposal (D25 order and cap, D67 absent fee); once posted, the run's own
+ * recovery, bonus and payments are passed in. Moves no money.
  */
 export function salaryPreview(input: {
   salary: DecimalInput;
   absent: DecimalInput;
   owed: OwedInput;
+  bonus?: DecimalInput;
+  /** The posted run's recovery; the proposal when absent. */
+  recovery?: OwedInput;
+  paid?: DecimalInput;
 }): SalaryPreview {
   const net = salaryAfterAbsence(input.salary, input.absent);
-  const recovery = proposeRecovery(net, input.owed);
+  const bonus = nonNegative(input.bonus);
+  const recovery = input.recovery ?? proposeRecovery(net, input.owed);
   const owed = recoveryTotal(input.owed);
   const taken = recoveryTotal(recovery);
+  const cash = cashPayWithBonus(net, recovery, bonus);
+  const paid = nonNegative(input.paid);
   return {
     salary: toDecimal(input.salary).toString(),
+    bonus: bonus.toString(),
     absent: toDecimal(input.absent).toString(),
     owed,
     recovery: taken,
-    cash: cashPay(net, recovery),
-    carry: toDecimal(owed).sub(taken).toString(),
+    cash,
+    paid: paid.toString(),
+    remaining: Decimal.max(toDecimal(cash).sub(paid), ZERO).toString(),
+    carry: Decimal.max(toDecimal(owed).sub(taken), ZERO).toString(),
   };
 }
