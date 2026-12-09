@@ -102,3 +102,39 @@ export function cashPayWithBonus(
 ): string {
   return toDecimal(cashPay(net, recovery)).add(nonNegative(bonus)).toString();
 }
+
+export type SalaryPreview = {
+  salary: string;
+  absent: string;
+  /** What we are owed now (advance + loan + shortage). */
+  owed: string;
+  /** The part of `owed` the month's salary can take (D25 recovery, capped at salary − absent). */
+  recovery: string;
+  /** ক্যাশ পাবে: salary − absent − recovery, never negative. */
+  cash: string;
+  /** What is still owed after the recovery (carries to the next month). */
+  carry: string;
+};
+
+/**
+ * D163: the বিবরণী's last row — the month's salary − absent fee − what we are owed = what the person
+ * gets, with the payroll rules (D25 recovery order and cap, D67 absent fee). A preview only.
+ */
+export function salaryPreview(input: {
+  salary: DecimalInput;
+  absent: DecimalInput;
+  owed: OwedInput;
+}): SalaryPreview {
+  const net = salaryAfterAbsence(input.salary, input.absent);
+  const recovery = proposeRecovery(net, input.owed);
+  const owed = recoveryTotal(input.owed);
+  const taken = recoveryTotal(recovery);
+  return {
+    salary: toDecimal(input.salary).toString(),
+    absent: toDecimal(input.absent).toString(),
+    owed,
+    recovery: taken,
+    cash: cashPay(net, recovery),
+    carry: toDecimal(owed).sub(taken).toString(),
+  };
+}

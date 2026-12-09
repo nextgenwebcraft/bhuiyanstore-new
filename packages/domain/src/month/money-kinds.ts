@@ -14,9 +14,10 @@ export type MoneyKindEffect = {
   expense?: "category" | "salary" | "srIncentive";
   /**
    * Lowers what we owe the company: a bank deposit (D19), a cash incentive (D33) or a rebate
-   * claim (D105, same effect as incentive, its own statement line).
+   * claim (D105, same effect as incentive, its own statement line). `damage` (D163, পুরোনো
+   * ড্যামেজ) raises the damage part instead, like a damage money return.
    */
-  company?: "deposit" | "incentive" | "rebate";
+  company?: "deposit" | "incentive" | "rebate" | "damage";
   /**
    * Cash and bank book (D52) for kinds that do not move the daily cash left: a supplier deposit
    * leaves an account (-1); a transfer leaves one account and enters another.
@@ -108,6 +109,12 @@ export const MONEY_KIND_EFFECTS: Readonly<Record<MoneyKind, MoneyKindEffect>> = 
    * that month's নিট প্রফিট, never the cash left, হাতে জমা or cash book; has no category.
    */
   auditExpense: { cash: 0, expense: "category", requiresStaff: false },
+  /**
+   * D163: পুরোনো ড্যামেজ (কোম্পানির হিসাব → পুরোনো ড্যামেজ): date and amount only. Lowers what we owe
+   * the company and raises the damage part (ড্যামেজ ব্যালান্স) like a damage money return; no cash,
+   * cash book, stock, damage lot or profit effect.
+   */
+  companyDamage: { cash: 0, company: "damage", requiresStaff: false },
 };
 
 /**

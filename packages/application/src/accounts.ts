@@ -1,4 +1,4 @@
-import { todayBusinessDate } from "@bsd/domain";
+import { salaryPreview, staffStatementView, todayBusinessDate } from "@bsd/domain";
 import {
   staffAccountsSchema,
   staffBalanceKeys,
@@ -14,6 +14,7 @@ import type { AppContext } from "./context";
 import { businessDate } from "./daily";
 import { AppError, invalid } from "./errors";
 import { toReportFile, type ReportFile } from "./month";
+import { staffMonthSalary } from "./payroll";
 import { parseReportRange } from "./report-range";
 import { staffInScope, staffRun } from "./staff-ledger";
 
@@ -88,6 +89,30 @@ export async function getStaffStatement(
       })
     : [];
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const opening = month?.opening ?? ZERO_BALANCES;
+  // D163: আমাদের পাওনা per line and the range's added / cleared totals (engine balances regrouped).
+  const view = staffStatementView({ opening, lines: entries });
+  const closing = month?.closing ?? ZERO_BALANCES;
+  // D163: the last row (salary − absent fee − আমাদের পাওনা) for distributor staff; D127: never for
+  // a Manager or DSR login, and only with salary access.
+  const showSalary =
+    person.kind === "distributor" &&
+    access.permissions.includes("compensation.view") &&
+    access.loginRoleKind !== "manager" &&
+    access.loginRoleKind !== "dsr";
+  const salaryMonth = range.to.slice(0, 7);
+  const pay = showSalary ? await staffMonthSalary(ctx.db, companyId, staffId, salaryMonth) : null;
+  const salary =
+    pay && pay.salary !== null
+      ? {
+          month: salaryMonth,
+          ...salaryPreview({
+            salary: pay.salary,
+            absent: pay.absent,
+            owed: { advance: closing.advance, loan: closing.loan, shortage: closing.shortage },
+          }),
+        }
+      : null;
   return staffStatementSchema.parse({
     staffId,
     staffName: person.name,
@@ -95,11 +120,15 @@ export async function getStaffStatement(
     from: run?.from ?? range.from,
     to: range.to,
     cutoffDate: run?.cutoffDate ?? null,
-    opening: month?.opening ?? ZERO_BALANCES,
-    closing: month?.closing ?? ZERO_BALANCES,
+    opening,
+    closing,
     owesUs: month?.owesUs ?? "0",
     weOwe: month?.weOwe ?? "0",
-    lines: entries.map((e) => {
+    openingOwesUs: view.openingOwesUs,
+    owesUsAdded: view.owesUsAdded,
+    owesUsCleared: view.owesUsCleared,
+    salary,
+    lines: entries.map((e, index) => {
       const row = e.ref ? byId.get(e.ref) : undefined;
       return {
         entryId: row?.id ?? null,
@@ -110,6 +139,7 @@ export async function getStaffStatement(
         srLoanType: row?.srLoanType ?? null,
         change: e.change,
         balances: e.balances,
+        ...view.lines[index],
       };
     }),
   });

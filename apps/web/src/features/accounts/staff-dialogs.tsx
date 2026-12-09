@@ -5,8 +5,9 @@ import type {
   StaffAccountKind,
   StaffBalanceKey,
   StaffStatement,
+  StaffStatementLine,
 } from "@bsd/contracts";
-import { formatBusinessDate, t, type TranslationKey } from "@bsd/i18n";
+import { formatBusinessDate, formatMonth, t, type TranslationKey } from "@bsd/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/button";
 import { presetRange } from "@/components/calendar-math";
@@ -54,108 +55,167 @@ function Empty({ text }: { text: string }) {
   );
 }
 
-function StatementBody({ statement }: { statement: StaffStatement }) {
-  const { loginRoleKind } = useCurrentWorkspace();
-  // D127: Manager/DSR must not see বকেয়া বেতন on বিবরণী (payroll stays on বেতন ও খরচ).
-  const hideSalaryPayable = loginRoleKind === "manager" || loginRoleKind === "dsr";
-  const keys = KIND_KEYS[statement.kind].filter(
-    (k) => !(hideSalaryPayable && k === "salaryPayable"),
-  );
+/** D163: a plain-language line for each kind on the বিবরণী (kinds without one show the label only). */
+const EXPLAIN: Partial<Record<StaffStatementLine["kind"], TranslationKey>> = {
+  staffAdvance: "staffStatement.explain.staffAdvance",
+  staffLoan: "staffStatement.explain.staffLoan",
+  staffShortage: "staffStatement.explain.staffShortage",
+  staffRepayment: "staffStatement.explain.staffRepayment",
+  staffExcess: "staffStatement.explain.staffExcess",
+  staffCostPaid: "staffStatement.explain.staffCostPaid",
+  staffCreditPaid: "staffStatement.explain.staffCreditPaid",
+  staffAbsent: "staffStatement.explain.staffAbsent",
+  salaryAccrual: "staffStatement.explain.salaryAccrual",
+  salaryRecovery: "staffStatement.explain.salaryRecovery",
+  salaryPaid: "staffStatement.explain.salaryPaid",
+  staffOffset: "staffStatement.explain.staffOffset",
+  srLoan: "staffStatement.explain.srLoan",
+  srRepayment: "staffStatement.explain.srRepayment",
+  srOwed: "staffStatement.explain.srOwed",
+  srPayment: "staffStatement.explain.srPayment",
+  srOffset: "staffStatement.explain.srOffset",
+};
+
+const isZero = (value: string) => !/[1-9]/.test(value);
+const abs = (value: string) => (value.startsWith("-") ? value.slice(1) : value);
+
+/** The changed owed buckets of one line, e.g. «শর্ট +১৮». */
+function BucketChips({
+  line,
+  keys,
+}: {
+  line: StaffStatementLine;
+  keys: readonly StaffBalanceKey[];
+}) {
+  const moved = keys.filter((k) => !isZero(line.change[k]));
+  if (moved.length === 0) return null;
   return (
-    <div className="flex flex-col gap-6">
-      {statement.from !== statement.to ? (
-        <p className="text-xs text-text-muted">
-          {t("report.coversFrom")} {formatBusinessDate(statement.from)} –{" "}
-          {formatBusinessDate(statement.to)}
-        </p>
-      ) : null}
-      {/* <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {keys.map((k) => (
-          <StatTile
+    <div className="mt-1 flex flex-wrap gap-1">
+      {moved.map((k) => {
+        const change = line.change[k];
+        return (
+          <span
             key={k}
-            label={`${balanceLabel(k)} (${t("report.column.closing")})`}
-            value={money(statement.closing[k])}
-          />
-        ))}
-        {statement.kind === "distributor" ? (
-          <>
-            <StatTile label={t("report.column.owesUs")} value={money(statement.owesUs)} emphasis />
-            <StatTile label={t("report.column.weOwe")} value={money(statement.weOwe)} emphasis />
-          </>
+            className="rounded-full border border-border bg-surface-muted px-2 py-0.5 text-xs text-text-muted tabular-nums"
+          >
+            {balanceLabel(k)} {change.startsWith("-") ? "−" : "+"}
+            {money(abs(change))}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/** D163: বেতন − অনুপস্থিতি ফি − আমাদের পাওনা = পাবে, the বিবরণী's one row under the table. */
+function SalaryRow({ salary }: { salary: NonNullable<StaffStatement["salary"]> }) {
+  return (
+    <tr className="border-t-2 border-border bg-surface-muted/50">
+      <td className={tdClass} colSpan={6}>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
+          <span className="text-text-muted">
+            {formatMonth(salary.month)} {t("staffStatement.salary.title")}:
+          </span>
+          <span>
+            {t("staffStatement.salary.salary")} {money(salary.salary)}
+          </span>
+          <span className="text-error">
+            − {t("staffStatement.salary.absent")} {money(salary.absent)}
+          </span>
+          <span className="text-error">
+            − {t("staffStatement.salary.owed")} {money(salary.recovery)}
+          </span>
+          <span className="text-base font-semibold text-success">
+            = {t("staffStatement.salary.cash")} {money(salary.cash)}
+          </span>
+        </div>
+        {!isZero(salary.carry) ? (
+          <p className="mt-1 text-xs text-text-muted">
+            {t("staffStatement.salary.carry").replace("{amount}", money(salary.carry))}
+          </p>
         ) : null}
-      </dl> */}
-      {statement.lines.length === 0 ? (
-        <Empty text={t("report.empty")} />
-      ) : (
-        <TableScroller>
-          <table className={tableClass}>
-            <thead className={theadClass}>
-              <tr>
-                <th scope="col" className={thClass}>
-                  {t("common.date")}
-                </th>
-                <th scope="col" className={thClass}>
-                  {t("common.kind")}
-                </th>
-                <th scope="col" className={thNum}>
-                  {t("common.amount")}
-                </th>
-                {keys.map((k) => (
-                  <th key={k} scope="col" className={thNum}>
-                    {balanceLabel(k)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="border-t border-border bg-surface-muted/50">
-                <td className={tdClass} colSpan={3}>
-                  {t("report.column.opening")}
-                </td>
-                {keys.map((k) => (
-                  <td key={k} className={tdNum}>
-                    {money(statement.opening[k])}
-                  </td>
-                ))}
-              </tr>
-              {statement.lines.map((line, index) => (
-                <tr key={line.entryId ?? index} className="border-t border-border">
-                  <td className={`${tdClass} whitespace-nowrap`}>
-                    {formatBusinessDate(line.date)}
-                  </td>
-                  <td className={tdClass}>
+      </td>
+    </tr>
+  );
+}
+
+function StatementBody({ statement }: { statement: StaffStatement }) {
+  const keys = KIND_KEYS[statement.kind].filter((k) => k !== "salaryPayable" && k !== "credit");
+
+  if (statement.lines.length === 0 && !statement.salary) return <Empty text={t("report.empty")} />;
+  return (
+    <TableScroller>
+      <table className={tableClass}>
+        <thead className={theadClass}>
+          <tr>
+            <th scope="col" className={thClass}>
+              {t("common.date")}
+            </th>
+            <th scope="col" className={thClass}>
+              {t("staffStatement.col.what")}
+            </th>
+            <th scope="col" className={thNum}>
+              {t("common.amount")}
+            </th>
+            <th scope="col" className={thNum}>
+              {t("staffStatement.col.up")}
+            </th>
+            <th scope="col" className={thNum}>
+              {t("staffStatement.col.down")}
+            </th>
+            <th scope="col" className={thNum}>
+              {t("staffStatement.col.total")}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="border-t border-border bg-surface-muted/50 font-medium">
+            <td className={tdClass} colSpan={5}>
+              {t("staffStatement.row.opening")}
+            </td>
+            <td className={tdNum}>{money(statement.openingOwesUs)}</td>
+          </tr>
+          {statement.lines.map((line, index) => {
+            const change = line.owesUsChange;
+            const up = !change.startsWith("-") && !isZero(change) ? change : null;
+            const down = change.startsWith("-") && !isZero(change) ? abs(change) : null;
+            const explain = EXPLAIN[line.kind];
+            return (
+              <tr key={line.entryId ?? index} className="border-t border-border align-top">
+                <td className={`${tdClass} whitespace-nowrap`}>{formatBusinessDate(line.date)}</td>
+                <td className={tdClass}>
+                  <div className="font-medium">
                     {t(`money.kind.${line.kind}` as TranslationKey)}
                     {line.srLoanType ? (
-                      <div className="text-xs text-text-muted">
-                        {t(`money.srLoanType.${line.srLoanType}`)}
-                      </div>
+                      <span className="font-normal text-text-muted">
+                        {" "}
+                        · {t(`money.srLoanType.${line.srLoanType}`)}
+                      </span>
                     ) : null}
-                    {line.payrollRunId ? (
-                      <div className="text-xs text-text-muted">{t("payroll.fromRun")}</div>
-                    ) : null}
-                  </td>
-                  <td className={tdNum}>{money(line.amount)}</td>
-                  {keys.map((k) => {
-                    const change = line.change[k];
-                    return (
-                      <td key={k} className={tdNum}>
-                        {money(line.balances[k])}
-                        {change !== "0" ? (
-                          <div className="text-xs text-text-muted">
-                            {change.startsWith("-") ? "" : "+"}
-                            {money(change)}
-                          </div>
-                        ) : null}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableScroller>
-      )}
-    </div>
+                  </div>
+                  {explain || line.payrollRunId ? (
+                    <div className="text-xs text-text-muted">
+                      {explain ? t(explain) : null}
+                      {line.payrollRunId ? ` · ${t("payroll.fromRun")}` : null}
+                    </div>
+                  ) : null}
+                  <BucketChips line={line} keys={keys} />
+                </td>
+                <td className={tdNum}>{money(line.amount)}</td>
+                <td className={`${tdNum} ${up ? "text-error" : ""}`}>
+                  {up ? `+${money(up)}` : "—"}
+                </td>
+                <td className={`${tdNum} ${down ? "text-success" : ""}`}>
+                  {down ? `−${money(down)}` : "—"}
+                </td>
+                <td className={`${tdNum} font-semibold`}>{money(line.owesUs)}</td>
+              </tr>
+            );
+          })}
+          {statement.salary ? <SalaryRow salary={statement.salary} /> : null}
+        </tbody>
+      </table>
+    </TableScroller>
   );
 }
 

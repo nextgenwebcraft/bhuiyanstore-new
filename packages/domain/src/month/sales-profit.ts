@@ -102,9 +102,7 @@ export function profitLinesOf(day: DayResult): ProfitLine[] {
       commission: p.commission,
       salePrice: batch?.salePrice ?? product?.salePrice ?? "0",
       costPrice: batch?.costPrice ?? product?.costPrice ?? "0",
-      ...(p.damageRate === null || p.damageRate === undefined
-        ? {}
-        : { damageRate: p.damageRate }),
+      ...(p.damageRate === null || p.damageRate === undefined ? {} : { damageRate: p.damageRate }),
     };
   });
 }

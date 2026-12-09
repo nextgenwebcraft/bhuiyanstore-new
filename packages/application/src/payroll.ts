@@ -184,6 +184,22 @@ async function proposedSalaries(db: Db, companyId: string, month: string) {
   }));
 }
 
+/**
+ * D163: one person's salary and absent fees for a month, as payroll proposes them (salary master,
+ * else last payroll; Σ posted absent fees in the company). Salary null when there is none.
+ */
+export async function staffMonthSalary(
+  db: Db,
+  companyId: string,
+  staffId: string,
+  month: string,
+): Promise<{ salary: string | null; absent: string }> {
+  const person = (await proposedSalaries(db, companyId, month)).find((p) => p.id === staffId);
+  const absent = (await absentFees(db, companyId, month)).get(staffId) ?? "0";
+  const salary = person && toDecimal(person.salary).gt(0) ? person.salary : null;
+  return { salary, absent };
+}
+
 function line(input: {
   staffId: string;
   staffName: string;

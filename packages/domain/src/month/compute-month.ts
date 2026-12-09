@@ -23,6 +23,7 @@ import {
 } from "./batches";
 import { addDamageLot, damageLotsFrom, damageLotsResult } from "./damage-lots";
 import { owedBuckets } from "./types";
+import { staffNet } from "./staff-statement";
 import type {
   BatchCarry,
   BatchResult,
@@ -742,9 +743,12 @@ export function computeMonth(input: MonthInput): MonthOutput {
       }
     }
     for (const entry of day.money ?? []) {
-      if (MONEY_KIND_EFFECTS[entry.kind]?.company === "incentive") {
+      const company = MONEY_KIND_EFFECTS[entry.kind]?.company;
+      if (company === "incentive") {
         pendingIncentive = pendingIncentive.add(toDecimal(entry.amount));
       }
+      // D163: পুরোনো ড্যামেজ money joins the damage part like a damage money return.
+      if (company === "damage") pendingDamage = pendingDamage.add(toDecimal(entry.amount));
     }
 
     const productResults: ProductDayResult[] = [];
@@ -1196,6 +1200,11 @@ export function computeMonth(input: MonthInput): MonthOutput {
         if (effect.company === "deposit") {
           companyDeposits = companyDeposits.add(amount);
           banked = banked.add(amount);
+        } else if (effect.company === "damage") {
+          // D163: পুরোনো ড্যামেজ, damage money the company owes us entered by date only: the same
+          // effect as a damage money return (ড্যামেজ বাবদ ফেরত), with no product, pieces or lot.
+          companyRefunds = companyRefunds.add(amount);
+          damageFund = damageFund.add(amount);
         } else {
           companyIncentives = companyIncentives.add(amount);
           incentiveFund = incentiveFund.add(amount);
@@ -1381,13 +1390,16 @@ export function computeMonth(input: MonthInput): MonthOutput {
     closing: str(shopDue.get(shopId) ?? ZERO),
   }));
 
-  const staffMonth: StaffMonthResult[] = [...staff].map(([staffId, b]) => ({
-    staffId,
-    opening: balanceStrings(staffOpening.get(staffId) ?? emptyBalances()),
-    closing: balanceStrings(b),
-    owesUs: str(b.advance.add(b.loan).add(b.shortage).add(b.srLoan)),
-    weOwe: str(b.credit.add(b.salaryPayable).add(b.owedToSr)),
-  }));
+  const staffMonth: StaffMonthResult[] = [...staff].map(([staffId, b]) => {
+    const net = staffNet(b);
+    return {
+      staffId,
+      opening: balanceStrings(staffOpening.get(staffId) ?? emptyBalances()),
+      closing: balanceStrings(b),
+      owesUs: str(net.owesUs),
+      weOwe: str(net.weOwe),
+    };
+  });
 
   const gross = sum(allTotals.map((t) => t.profitTotal));
   const expenses = sum(expensesByCategory.values());

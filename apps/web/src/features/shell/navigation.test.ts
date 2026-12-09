@@ -110,6 +110,7 @@ describe("hubs", () => {
       "finance/supplier-deposits",
       "finance/company-account",
       "finance/company-checks",
+      "finance/old-damage",
     ]);
     expect(paths("ledgers")).toEqual([
       "finance/cash-book",
@@ -241,6 +242,8 @@ describe("hubs", () => {
     expect(managerPaths).toContain("finance/monthly-expenses");
     // D162: অডিট too.
     expect(managerPaths).toContain("finance/audit");
+    // D163: পুরোনো ড্যামেজ (the one কোম্পানির হিসাব screen a Manager opens).
+    expect(managerPaths).toContain("finance/old-damage");
     expect(managerPaths).not.toContain("finance/cash-book");
     expect(managerPaths).not.toContain("history/orders");
     expect(managerPaths).not.toContain("masters/products");
