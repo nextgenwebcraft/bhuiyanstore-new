@@ -440,6 +440,10 @@ export function computeMonth(input: MonthInput): MonthOutput {
   let companyDeposits = ZERO;
   let companyIncentives = ZERO;
   let companyRefunds = ZERO;
+  // D164: money the company owes us (pending until received) and the damage handed over.
+  let incentiveClaims = ZERO;
+  let damageClaims = ZERO;
+  let damageDeposited = ZERO;
   let companyInvestments = ZERO;
   // D63: the damage and incentive parts of the money deposited with the company.
   let damageFund = dec(input.opening.companyDamageBalance);
@@ -731,11 +735,13 @@ export function computeMonth(input: MonthInput): MonthOutput {
     }
 
     // D63: the day's damage money returns and money incentives, posted after the orders, can
-    // already pay that day's orders.
+    // already pay that day's orders. D164: a ড্যামেজ জমা (claim) is pending until received, so it
+    // pays nothing; a received damage or incentive money entry does.
     let pendingDamage = ZERO;
     let pendingIncentive = ZERO;
     for (const p of Object.values(dayProducts)) {
       for (const r of p.companyRefunds ?? []) {
+        if (r.claim) continue;
         pendingDamage = pendingDamage.add(toDecimal(r.quantity).mul(toDecimal(r.unitCost)));
       }
       for (const r of p.batchDamageDeposits ?? []) {
@@ -747,7 +753,7 @@ export function computeMonth(input: MonthInput): MonthOutput {
       if (company === "incentive") {
         pendingIncentive = pendingIncentive.add(toDecimal(entry.amount));
       }
-      // D163: পুরোনো ড্যামেজ money joins the damage part like a damage money return.
+      // D164: received damage money joins the damage part like a damage money return.
       if (company === "damage") pendingDamage = pendingDamage.add(toDecimal(entry.amount));
     }
 
@@ -804,7 +810,10 @@ export function computeMonth(input: MonthInput): MonthOutput {
           throw new RangeError(`invalid company refund: ${id}`);
         }
         const amount = quantity.mul(unitCost);
-        companyRefunds = companyRefunds.add(amount);
+        // D164: a ড্যামেজ জমা's pieces leave now; its money is pending until received.
+        if (refund.claim) damageClaims = damageClaims.add(amount);
+        else companyRefunds = companyRefunds.add(amount);
+        damageDeposited = damageDeposited.add(amount);
         addDamageLot(state.damageLots, unitCost, quantity.neg());
         refundValue = refundValue.add(amount);
         dayRefunds.push({
@@ -813,6 +822,7 @@ export function computeMonth(input: MonthInput): MonthOutput {
           amount: str(amount),
           ...(refund.ref === undefined ? {} : { ref: refund.ref }),
           productId: id,
+          ...(refund.claim ? { pending: true } : {}),
         });
       }
       // D131: floor stock → company money from a named batch (no damage-lot / profit charge).
@@ -836,6 +846,7 @@ export function computeMonth(input: MonthInput): MonthOutput {
         );
         const amount = quantity.mul(unitCost);
         companyRefunds = companyRefunds.add(amount);
+        damageDeposited = damageDeposited.add(amount);
         refundValue = refundValue.add(amount);
         dayRefunds.push({
           date: day.date,
@@ -1075,8 +1086,10 @@ export function computeMonth(input: MonthInput): MonthOutput {
     }
 
     for (const refund of dayRefunds) {
-      companyPayable = companyPayable.sub(toDecimal(refund.amount));
-      damageFund = damageFund.add(toDecimal(refund.amount));
+      if (!refund.pending) {
+        companyPayable = companyPayable.sub(toDecimal(refund.amount));
+        damageFund = damageFund.add(toDecimal(refund.amount));
+      }
       companyEntries.push({
         ...refund,
         balance: str(companyPayable),
@@ -1195,23 +1208,48 @@ export function computeMonth(input: MonthInput): MonthOutput {
         dayIncentive = dayIncentive.add(amount);
       }
 
+      if (effect.claim) {
+        // D164: money the company owes us, pending until received: a memo on the statement.
+        if (effect.claim === "damage") {
+          damageClaims = damageClaims.add(amount);
+          damageDeposited = damageDeposited.add(amount);
+        } else incentiveClaims = incentiveClaims.add(amount);
+        companyEntries.push({
+          date: day.date,
+          kind: effect.claim,
+          amount: str(amount),
+          ...(entry.ref === undefined ? {} : { ref: entry.ref }),
+          ...(entry.productId === undefined ? {} : { productId: entry.productId }),
+          pending: true,
+          balance: str(companyPayable),
+          ...funds(),
+          undelivered: str(totalDueValue()),
+        });
+      }
+
       if (effect.company) {
         companyPayable = companyPayable.sub(amount);
         if (effect.company === "deposit") {
           companyDeposits = companyDeposits.add(amount);
           banked = banked.add(amount);
         } else if (effect.company === "damage") {
-          // D163: পুরোনো ড্যামেজ, damage money the company owes us entered by date only: the same
-          // effect as a damage money return (ড্যামেজ বাবদ ফেরত), with no product, pieces or lot.
+          // D164: damage money received from the company: the same effect as a damage money
+          // return (ড্যামেজ বাবদ ফেরত), with no product, pieces or lot.
           companyRefunds = companyRefunds.add(amount);
           damageFund = damageFund.add(amount);
         } else {
           companyIncentives = companyIncentives.add(amount);
           incentiveFund = incentiveFund.add(amount);
         }
+        const received =
+          effect.company === "incentive"
+            ? "incentiveReceived"
+            : effect.company === "damage"
+              ? "damageReceived"
+              : effect.company;
         companyEntries.push({
           date: day.date,
-          kind: effect.company,
+          kind: received,
           amount: str(amount),
           ...(entry.ref === undefined ? {} : { ref: entry.ref }),
           ...(entry.productId === undefined ? {} : { productId: entry.productId }),
@@ -1481,6 +1519,9 @@ export function computeMonth(input: MonthInput): MonthOutput {
         deposits: str(companyDeposits),
         incentives: str(companyIncentives),
         damageRefunds: str(companyRefunds),
+        incentiveClaims: str(incentiveClaims),
+        damageClaims: str(damageClaims),
+        damageDeposited: str(damageDeposited),
         investments: str(companyInvestments),
         closing: str(companyPayable),
         damageBalanceOpening: str(dec(input.opening.companyDamageBalance)),

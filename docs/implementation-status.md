@@ -6,6 +6,8 @@ Evidence-based progress. Mark an item done only with evidence.
 
 The canonical plan is now [PLAN.md](PLAN.md). The owner approved backend integration (D30).
 
+**2026-12-10** ([manifest](../changes/2026-12-10-company-claims-receive.yaml)): D164 — কোম্পানির ইনসেনটিভ (টাকা), ড্যামেজ জমা and পুরোনো ড্যামেজ are now pending; new কোম্পানির হিসাব → ড্যামেজ ও ইনসেনটিভ রিসিভ page receives them (partial/full, by date) into the damage/incentive balance (usable on orders). Received incentive adds to the মাসিক সারসংক্ষেপ নিট লাভ; shareholder profit (Company Hishab / master) now uses that নিট লাভ. Migration `20261210010000_company_claim_receipts` (apply before deploy).
+
 **2026-12-09** ([manifest](../changes/2026-12-09-old-damage-staff-statement.yaml)): D163 — new কোম্পানির হিসাব → পুরোনো ড্যামেজ page (date + amount, `companyDamage`): raises ড্যামেজ ব্যালান্স and কোম্পানিতে জমা like a damage money return (Super Admin + Manager); staff বিবরণী is one plain table (কী হয়েছে, পাওনা বাড়ল/কমল, মোট পাওনা; আমাদের দেনা column removed) with a last row বেতন − অনুপস্থিতি ফি − আমাদের পাওনা = পাবে (payroll rules). Migration `20261209010000_company_damage` (apply before deploy).
 
 **2026-12-08** ([manifest](../changes/2026-12-08-absent-day-audit-summary-lines.yaml)): D162 — অনুপস্থিতি ফি হাফ ডে / ফুল ডে with the amount filled from salary ÷ days of the month (editable); মাসিক সারসংক্ষেপ shows গোডাউন ভাড়া, গ্যারেজ ভাড়া, বিদ্যুৎ বিল and অডিট on their own lines (net profit unchanged; dashboard অপারেটিং খরচ unchanged, card links there); new বেতন ও খরচ → অডিট page (`auditExpense`, net profit only). Migration `20261208010000_audit_expense` (apply before deploy).

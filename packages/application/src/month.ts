@@ -744,7 +744,8 @@ function buildTables(
                 date: e.date,
                 stmtCredit: shown(e.credit),
                 stmtDebit: shown(e.debit),
-                line: `report.line.company.${e.kind}`,
+                // D164: a claim not yet received is a memo row with its own label.
+                line: `report.line.company.${e.kind}${e.pending ? "Pending" : ""}`,
                 orderCash: shown(e.cash),
                 orderIncentive: shown(e.incentive),
                 orderDamage: shown(e.damage),

@@ -126,6 +126,11 @@ function SummaryBody({ d }: { d: MonthlySummary }) {
             <StatTile key={cost.categoryId} label={cost.name} value={formatMoney(cost.amount)} />
           ))}
           <StatTile label={t("monthlySummary.audit")} value={formatMoney(d.audit)} />
+          <StatTile
+            tone="success"
+            label={t("monthlySummary.incentiveIncome")}
+            value={formatMoney(d.incentiveIncome)}
+          />
           {d.roles.map((role) => (
             <StatTile
               key={role.roleId || "none"}
@@ -167,8 +172,15 @@ function SummaryBody({ d }: { d: MonthlySummary }) {
 
 /** বিক্রয় লাভ − each khoroch = নিট লাভ, line by line. */
 function ProfitStatement({ d }: { d: MonthlySummary }) {
-  const lines: { key: string; label: string; value: string; sign: "" | "−" }[] = [
+  const lines: { key: string; label: string; value: string; sign: "" | "+" | "−" }[] = [
     { key: "profit", label: t("monthlySummary.salesProfit"), value: d.salesProfit, sign: "" },
+    // D164: incentive money received from the company this month is extra income.
+    {
+      key: "incentive",
+      label: t("monthlySummary.incentiveIncome"),
+      value: d.incentiveIncome,
+      sign: "+",
+    },
     {
       key: "operating",
       label: t("monthlySummary.operatingCost"),

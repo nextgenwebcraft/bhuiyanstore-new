@@ -213,6 +213,7 @@ export function createMockService(
     getDashboardSummary: demoReadOnly,
     getDashboardMonthly: demoReadOnly,
     getCompanyCapitalYear: demoReadOnly,
+    getCompanyClaims: demoReadOnly,
     getMonthlySummary: demoReadOnly,
     getHistoryDsrSrMonth: demoReadOnly,
     getHistoryDsrSrRange: demoReadOnly,

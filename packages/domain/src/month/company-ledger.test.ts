@@ -55,7 +55,7 @@ describe("damage collected by a DSR (D47)", () => {
       date: "2026-11-01",
       products: {
         A: {
-          companyRefunds: [{ quantity: "5", unitCost: "9.5" }],
+          companyRefunds: [{ quantity: "5", unitCost: "9.5", claim: true }],
           replacements: [{ quantity: "3", unitCost: "8" }],
         },
       },
@@ -66,12 +66,23 @@ describe("damage collected by a DSR (D47)", () => {
     expect(out.month.profit.net).toBe("0");
     expect(out.month.profit.netWithoutIncentive).toBe("0");
     expect(out.month.totals.damageRecovery).toBe("71.5");
-    // The refund still lowers what we owe; the replacements are memos on the company account.
-    expect(out.month.companyPayable.closing).toBe("-47.5");
+    // D164: the refund is pending until received; the replacements are memos as well.
+    expect(out.month.companyPayable).toMatchObject({
+      closing: "0",
+      damageClaims: "47.5",
+      damageDeposited: "47.5",
+      damageRefunds: "0",
+    });
+    expect(out.companyEntries.find((e) => e.kind === "damageRefund")).toMatchObject({
+      amount: "47.5",
+      pending: true,
+      balance: "0",
+      damageBalance: "0",
+    });
     expect(out.companyEntries.find((e) => e.kind === "replacement")).toMatchObject({
       amount: "24",
       quantity: "3",
-      balance: "-47.5",
+      balance: "0",
     });
   });
 });
@@ -280,7 +291,7 @@ describe("company balance parts, order funding and investment (D63)", () => {
     const out = run({ companyPayable: "-10000", companyDamageBalance: "6000" }, [
       {
         date: "2026-11-01",
-        money: [{ kind: "companyIncentive", amount: "4000" }],
+        money: [{ kind: "companyIncentiveReceipt", amount: "4000" }],
       },
       { date: "2026-11-02", products: { A: { orders: [order("15", ["incentive", "damage"])] } } },
     ]);
@@ -312,34 +323,53 @@ describe("company balance parts, order funding and investment (D63)", () => {
         line.balance,
       ]),
     ).toEqual([
-      ["incentive", "0", "4000", "0", "0", "0", "-14000"],
+      ["incentiveReceived", "0", "4000", "0", "0", "0", "-14000"],
       ["order", "15000", "0", "5000", "4000", "6000", "1000"],
     ]);
   });
 
-  it("adds পুরোনো ড্যামেজ money to the damage part and the company balance (D163)", () => {
+  it("keeps পুরোনো ড্যামেজ and money incentive pending until received (D163, D164)", () => {
     const out = run({ companyPayable: "0", companyDamageBalance: "1000" }, [
-      { date: "2026-11-01", money: [{ kind: "companyDamage", amount: "2500" }] },
-      // Same day: the order may already use it, like a damage money return (D63).
+      {
+        date: "2026-11-01",
+        money: [
+          { kind: "companyDamage", amount: "2500" },
+          { kind: "companyIncentive", amount: "700" },
+        ],
+      },
+      // Received the next day: that day's order may already use it, like a damage money return.
       {
         date: "2026-11-02",
-        money: [{ kind: "companyDamage", amount: "500" }],
-        products: { A: { orders: [order("4", ["damage"])] } },
+        money: [{ kind: "companyDamageReceipt", amount: "2500" }],
+        products: { A: { orders: [order("4", ["damage", "incentive"])] } },
       },
     ]);
     expect(out.companyEntries.find((e) => e.kind === "damage")).toMatchObject({
       amount: "2500",
-      balance: "-2500",
-      damageBalance: "3500",
+      pending: true,
+      balance: "0",
+      damageBalance: "1000",
     });
+    expect(out.companyEntries.find((e) => e.kind === "incentive")).toMatchObject({
+      amount: "700",
+      pending: true,
+      incentiveBalance: "0",
+    });
+    // 1,000 held + 2,500 received; the pending 700 incentive pays nothing.
     expect(out.companyEntries.find((e) => e.kind === "order")).toMatchObject({
-      fromDamage: "4000",
-      fromDeposit: "0",
+      fromDamage: "3500",
+      fromIncentive: "0",
+      fromDeposit: "500",
     });
     expect(out.month.companyPayable).toMatchObject({
-      damageRefunds: "3000",
+      damageClaims: "2500",
+      incentiveClaims: "700",
+      damageDeposited: "2500",
+      damageRefunds: "2500",
+      incentives: "0",
       damageBalance: "0",
-      closing: "1000",
+      incentiveBalance: "0",
+      closing: "1500",
     });
     // No cash, cash book, stock or profit effect.
     expect(out.month.profit.net).toBe("0");
@@ -347,11 +377,12 @@ describe("company balance parts, order funding and investment (D63)", () => {
     expect(out.month.cashBook.every((a) => a.closing === "0")).toBe(true);
     expect(
       companyStatement(out.companyEntries)
-        .filter((line) => line.kind === "damage")
-        .map((line) => [line.credit, line.debit]),
+        .filter((line) => line.kind !== "order")
+        .map((line) => [line.kind, line.credit, line.debit, line.pending]),
     ).toEqual([
-      ["0", "2500"],
-      ["0", "500"],
+      ["damage", "0", "0", true],
+      ["incentive", "0", "0", true],
+      ["damageReceived", "0", "2500", false],
     ]);
   });
 
@@ -394,23 +425,28 @@ describe("company balance parts, order funding and investment (D63)", () => {
     expect(out.month.companyPayable.damageBalance).toBe("6000");
   });
 
-  it("counts the same day's damage money return for that day's order", () => {
+  it("counts the same day's received damage money for that day's order, not a pending ড্যামেজ জমা", () => {
     const out = run({}, [
       {
         date: "2026-11-01",
+        money: [{ kind: "companyDamageReceipt", amount: "1500" }],
         products: {
           A: {
             orders: [order("3", ["damage"])],
-            companyRefunds: [{ quantity: "5", unitCost: "400" }],
+            companyRefunds: [{ quantity: "5", unitCost: "400", claim: true }],
           },
         },
       },
     ]);
     expect(out.companyEntries.find((e) => e.kind === "order")).toMatchObject({
-      fromDamage: "2000",
-      fromDeposit: "1000",
+      fromDamage: "1500",
+      fromDeposit: "1500",
     });
-    expect(out.month.companyPayable).toMatchObject({ closing: "1000", damageBalance: "0" });
+    expect(out.month.companyPayable).toMatchObject({
+      closing: "1500",
+      damageBalance: "0",
+      damageClaims: "2000",
+    });
   });
 
   it("records the deposit beyond the total cash as investment, so the total stays at zero", () => {
@@ -459,5 +495,34 @@ describe("company balance parts, order funding and investment (D63)", () => {
     });
     expect(split.closing).toEqual(whole.closing);
     expect(whole.closing.companyIncentiveBalance).toBe("0");
+  });
+});
+
+describe("damage case refund stays received at once (D164)", () => {
+  it("lowers what we owe and raises the damage part on the day, unlike a ড্যামেজ জমা", () => {
+    const out = computeMonth({
+      products: [{ id: "A", piecesPerCarton: "1" }],
+      opening: { products: { A: { stock: "0", dueFromCompany: "0" } } },
+      days: [
+        {
+          date: "2026-11-01",
+          products: {
+            A: {
+              companyRefunds: [
+                { quantity: "2", unitCost: "100", ref: "case" },
+                { quantity: "3", unitCost: "100", ref: "deposit", claim: true },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    expect(out.month.companyPayable).toMatchObject({
+      closing: "-200",
+      damageBalance: "200",
+      damageRefunds: "200",
+      damageClaims: "300",
+      damageDeposited: "500",
+    });
   });
 });

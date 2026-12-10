@@ -13,11 +13,16 @@ export type MoneyKindEffect = {
   staffAlso?: { balance: keyof StaffBalances; direction: 1 | -1 };
   expense?: "category" | "salary" | "srIncentive";
   /**
-   * Lowers what we owe the company: a bank deposit (D19), a cash incentive (D33) or a rebate
-   * claim (D105, same effect as incentive, its own statement line). `damage` (D163, পুরোনো
-   * ড্যামেজ) raises the damage part instead, like a damage money return.
+   * Lowers what we owe the company: a bank deposit (D19), received incentive money (D164) or a
+   * rebate claim (D105, raises the incentive part, its own statement line). `damage` (D164)
+   * is received damage money: it raises the damage part like a damage money return.
    */
   company?: "deposit" | "incentive" | "rebate" | "damage";
+  /**
+   * D164: money the company owes us, not yet received (pending). Moves no balance; only the
+   * receive page (`company` incentive/damage receipts) turns it into usable balance.
+   */
+  claim?: "incentive" | "damage";
   /**
    * Cash and bank book (D52) for kinds that do not move the daily cash left: a supplier deposit
    * leaves an account (-1); a transfer leaves one account and enters another.
@@ -93,8 +98,11 @@ export const MONEY_KIND_EFFECTS: Readonly<Record<MoneyKind, MoneyKindEffect>> = 
   supplierDeposit: { cash: 0, company: "deposit", book: -1, requiresStaff: false },
   /** D52: moves money between two accounts; no cash left, profit, staff or company effect. */
   cashTransfer: { cash: 0, book: "transfer", requiresStaff: false },
-  /** Incentive the company credits to our account in money (D33): no cash, no profit effect. */
-  companyIncentive: { cash: 0, company: "incentive", requiresStaff: false },
+  /**
+   * Incentive the company promises in money (D33). D164: pending until received on the receive
+   * page; no balance, cash or profit effect on its own.
+   */
+  companyIncentive: { cash: 0, claim: "incentive", requiresStaff: false },
   /** D105: a rebate claimed from the company; same effect as companyIncentive, own statement line. */
   rebateClaim: { cash: 0, company: "rebate", requiresStaff: false },
   /** D129: repay cheque due — leaves cash book, never companyPayable (cleared only on the cheque). */
@@ -110,11 +118,22 @@ export const MONEY_KIND_EFFECTS: Readonly<Record<MoneyKind, MoneyKindEffect>> = 
    */
   auditExpense: { cash: 0, expense: "category", requiresStaff: false },
   /**
-   * D163: পুরোনো ড্যামেজ (কোম্পানির হিসাব → পুরোনো ড্যামেজ): date and amount only. Lowers what we owe
-   * the company and raises the damage part (ড্যামেজ ব্যালান্স) like a damage money return; no cash,
-   * cash book, stock, damage lot or profit effect.
+   * D163: পুরোনো ড্যামেজ (কোম্পানির হিসাব → পুরোনো ড্যামেজ): date and amount only. D164: pending
+   * damage money the company owes us, until received; no cash, cash book, stock, damage lot or
+   * profit effect.
    */
-  companyDamage: { cash: 0, company: "damage", requiresStaff: false },
+  companyDamage: { cash: 0, claim: "damage", requiresStaff: false },
+  /**
+   * D164: incentive money received from the company (ড্যামেজ ও ইনসেনটিভ রিসিভ): lowers what we owe
+   * the company, raises the incentive part (usable on orders) and is that month's income in the
+   * মাসিক সারসংক্ষেপ নিট লাভ. No cash or cash book move.
+   */
+  companyIncentiveReceipt: { cash: 0, company: "incentive", requiresStaff: false },
+  /**
+   * D164: damage money received from the company: lowers what we owe the company and raises the
+   * damage part (usable on orders). Not profit (D47).
+   */
+  companyDamageReceipt: { cash: 0, company: "damage", requiresStaff: false },
 };
 
 /**

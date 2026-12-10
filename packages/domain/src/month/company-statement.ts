@@ -21,6 +21,8 @@ export type CompanyStatementLine = {
   /** Billed value of goods ordered and not yet received, after this line. */
   undelivered: string;
   productIds: ProductId[];
+  /** D164: money the company owes us, not yet received: a memo that moves no balance. */
+  pending: boolean;
 };
 
 const ZERO = "0";
@@ -67,16 +69,21 @@ function orderGroupLine(group: readonly CompanyEntryResult[]): CompanyStatementL
     balance: last.balance,
     undelivered: last.undelivered,
     productIds: [...new Set(group.flatMap((entry) => (entry.productId ? [entry.productId] : [])))],
+    pending: false,
   };
 }
 
 function singleLine(entry: CompanyEntryResult): CompanyStatementLine {
+  // D164: a pending claim (money incentive, পুরোনো ড্যামেজ, ড্যামেজ জমা) raises nothing until received.
   const raises =
-    entry.kind === "deposit" ||
-    entry.kind === "incentive" ||
-    entry.kind === "rebate" ||
-    entry.kind === "damageRefund" ||
-    entry.kind === "damage";
+    !entry.pending &&
+    (entry.kind === "deposit" ||
+      entry.kind === "incentive" ||
+      entry.kind === "rebate" ||
+      entry.kind === "damageRefund" ||
+      entry.kind === "damage" ||
+      entry.kind === "incentiveReceived" ||
+      entry.kind === "damageReceived");
   return {
     date: entry.date,
     kind: entry.kind,
@@ -88,5 +95,6 @@ function singleLine(entry: CompanyEntryResult): CompanyStatementLine {
     balance: entry.balance,
     undelivered: entry.undelivered,
     productIds: entry.productId ? [entry.productId] : [],
+    pending: entry.pending === true,
   };
 }

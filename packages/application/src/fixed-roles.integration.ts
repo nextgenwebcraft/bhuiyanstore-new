@@ -14,10 +14,12 @@ import {
   getDayView,
   postDsrDay,
   postMoneyEntry,
+  reverseMoneyEntry,
   saveDsrDay,
   submitDsrHandover,
 } from "./daily";
 import { AppError } from "./errors";
+import { getCompanyClaims } from "./company-claims";
 import { getMonthlySummary } from "./history-reports";
 import { getAbsentFee } from "./payroll";
 import { createStaffLogin, resetStaffLoginPassword, updateStaffLogin } from "./field";
@@ -547,13 +549,13 @@ describe("D155: মাসিক খরচ", () => {
   });
 });
 
-describe("D163: পুরোনো ড্যামেজ", () => {
+describe("D163/D164: পুরোনো ড্যামেজ, ইনসেনটিভ — pending until received", () => {
   const diff = (a?: string, b?: string) =>
     toDecimal(a ?? "0")
       .sub(toDecimal(b ?? "0"))
       .toFixed(2);
 
-  it("raises ড্যামেজ ব্যালান্স and কোম্পানিতে জমা; no cash or profit; Manager enters", async () => {
+  it("keeps পুরোনো ড্যামেজ pending; a receipt raises ড্যামেজ ব্যালান্স and কোম্পানিতে জমা", async () => {
     // 2026-11-02 is হাতে জমা-locked (pending) by the D114 test above.
     const moneyDay = "2026-11-02";
     const mamunUser = must(await db.user.findFirst({ where: { email: "mamun@example.test" } }));
@@ -569,10 +571,13 @@ describe("D163: পুরোনো ড্যামেজ", () => {
       isSuperAdmin: false,
     });
     const damage = { date: moneyDay, kind: "companyDamage" } as const;
+    const receipt = { date: moneyDay, kind: "companyDamageReceipt" } as const;
     const company0 = must((await getDayView(ctx, company, moneyDay)).company);
     const dash0 = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
+    const claims0 = await getCompanyClaims(ctx, company);
 
     await expectCode(postMoneyEntry(dsrCtx, company, { ...damage, amount: "1" }), "FORBIDDEN");
+    await expectCode(postMoneyEntry(dsrCtx, company, { ...receipt, amount: "1" }), "FORBIDDEN");
     await expectField(
       postMoneyEntry(ctx, company, { ...damage, amount: "1", sheetStaffId: id.mamun }),
       "sheetStaffId",
@@ -580,24 +585,96 @@ describe("D163: পুরোনো ড্যামেজ", () => {
     );
     const entry = await postMoneyEntry(managerCtx, company, { ...damage, amount: "750" });
 
+    // Pending: no balance moves yet; the মোট ড্যামেজ card counts the damage handed over.
     const company1 = must((await getDayView(ctx, company, moneyDay)).company);
-    expect(diff(company1.damageBalance, company0.damageBalance)).toBe("750.00");
-    expect(diff(company1.balance, company0.balance)).toBe("750.00");
+    expect(company1.damageBalance).toBe(company0.damageBalance);
+    expect(company1.balance).toBe(company0.balance);
     const dash1 = await getDashboardSummary(ctx, company, { from: moneyDay, to: moneyDay });
     expect(diff(dash1.damageTotal, dash0.damageTotal)).toBe("750.00");
     expect(dash1.netProfit).toBe(dash0.netProfit);
     expect(dash1.cashInHand).toBe(dash0.cashInHand);
+    const claims1 = await getCompanyClaims(managerCtx, company);
+    expect(diff(claims1.damage.pending, claims0.damage.pending)).toBe("750.00");
 
+    // A receipt may take only what is pending.
+    await expectField(
+      postMoneyEntry(managerCtx, company, {
+        ...receipt,
+        amount: toDecimal(claims1.damage.pending).add(1).toFixed(2),
+      }),
+      "amount",
+      "validation.claim.exceedsPending",
+    );
+    const got = await postMoneyEntry(managerCtx, company, { ...receipt, amount: "500" });
+    const company2 = must((await getDayView(ctx, company, moneyDay)).company);
+    expect(diff(company2.damageBalance, company0.damageBalance)).toBe("500.00");
+    expect(diff(company2.balance, company0.balance)).toBe("500.00");
+    const claims2 = await getCompanyClaims(ctx, company);
+    expect(diff(claims2.damage.pending, claims0.damage.pending)).toBe("250.00");
+    expect(claims2.lines.find((line) => line.id === got.id)).toMatchObject({
+      side: "receipt",
+      source: "receipt",
+      amount: "500.00",
+    });
+
+    // A claim already received may not shrink below its receipt or go away.
+    const pendingBefore = toDecimal(claims0.damage.pending);
+    if (pendingBefore.lt(500)) {
+      await expectField(
+        correctMoneyEntry(managerCtx, company, entry.id, { ...damage, amount: "400" }),
+        "amount",
+        "validation.claim.exceedsPending",
+      );
+      await expectField(
+        deleteMoneyEntry(managerCtx, company, entry.id),
+        "amount",
+        "validation.claim.exceedsPending",
+      );
+    }
     const corrected = await correctMoneyEntry(managerCtx, company, entry.id, {
       ...damage,
       amount: "800",
     });
-    const company2 = must((await getDayView(ctx, company, moneyDay)).company);
-    expect(diff(company2.damageBalance, company0.damageBalance)).toBe("800.00");
-    await deleteMoneyEntry(managerCtx, company, corrected.id);
     const company3 = must((await getDayView(ctx, company, moneyDay)).company);
-    expect(company3.damageBalance).toBe(company0.damageBalance);
-    expect(company3.balance).toBe(company0.balance);
+    expect(company3.damageBalance).toBe(company2.damageBalance);
+    await deleteMoneyEntry(managerCtx, company, got.id);
+    await deleteMoneyEntry(managerCtx, company, corrected.id);
+    const company4 = must((await getDayView(ctx, company, moneyDay)).company);
+    expect(company4.damageBalance).toBe(company0.damageBalance);
+    expect(company4.balance).toBe(company0.balance);
+  });
+
+  it("adds received incentive to the incentive part and the মাসিক সারসংক্ষেপ নিট লাভ", async () => {
+    const moneyDay = "2026-11-02";
+    const company0 = must((await getDayView(ctx, company, moneyDay)).company);
+    const month0 = await getMonthlySummary(ctx, company, "2026-11");
+
+    const claim = await postMoneyEntry(ctx, company, {
+      date: moneyDay,
+      kind: "companyIncentive",
+      amount: "300",
+    });
+    const company1 = must((await getDayView(ctx, company, moneyDay)).company);
+    expect(company1.incentiveBalance).toBe(company0.incentiveBalance);
+    const month1 = await getMonthlySummary(ctx, company, "2026-11");
+    expect(month1.netProfit).toBe(month0.netProfit);
+
+    const got = await postMoneyEntry(ctx, company, {
+      date: moneyDay,
+      kind: "companyIncentiveReceipt",
+      amount: "300",
+    });
+    const company2 = must((await getDayView(ctx, company, moneyDay)).company);
+    expect(diff(company2.incentiveBalance, company0.incentiveBalance)).toBe("300.00");
+    expect(diff(company2.balance, company0.balance)).toBe("300.00");
+    const month2 = await getMonthlySummary(ctx, company, "2026-11");
+    expect(diff(month2.incentiveIncome, month0.incentiveIncome)).toBe("300.00");
+    expect(diff(month2.netProfit, month0.netProfit)).toBe("300.00");
+
+    await deleteMoneyEntry(ctx, company, got.id);
+    await reverseMoneyEntry(ctx, company, claim.id);
+    const month3 = await getMonthlySummary(ctx, company, "2026-11");
+    expect(month3.netProfit).toBe(month0.netProfit);
   });
 });
 

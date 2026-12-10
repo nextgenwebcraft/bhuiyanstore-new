@@ -121,17 +121,35 @@ export function monthKhoroch(
   };
 }
 
-/** নিট লাভ = বিক্রয় লাভ − অপারেটিং খরচ − category lines − অডিট − staff খরচ (D148, D162). */
+/**
+ * নিট লাভ = বিক্রয় লাভ + প্রাপ্ত ইনসেনটিভ − অপারেটিং খরচ − category lines − অডিট − staff খরচ
+ * (D148, D162). D164: incentive money received from the company that month is extra income.
+ */
 export function monthNetProfit(
   salesProfit: DecimalInput,
   khoroch: Pick<MonthKhoroch, "operating" | "categories" | "audit" | "staffTotal">,
+  incentiveIncome: DecimalInput = "0",
 ): string {
   const categories = khoroch.categories.reduce((t, c) => t.add(toDecimal(c.amount)), ZERO);
   return roundSettlement(
     toDecimal(salesProfit)
+      .add(toDecimal(incentiveIncome))
       .sub(toDecimal(khoroch.operating))
       .sub(categories)
       .sub(toDecimal(khoroch.audit))
       .sub(toDecimal(khoroch.staffTotal)),
+  );
+}
+
+/** D164: মোট খরচ of the মাসিক সারসংক্ষেপ: অপারেটিং + category lines + অডিট + staff খরচ. */
+export function monthKhorochTotal(
+  khoroch: Pick<MonthKhoroch, "operating" | "categories" | "audit" | "staffTotal">,
+): string {
+  return roundSettlement(
+    khoroch.categories
+      .reduce((t, c) => t.add(toDecimal(c.amount)), ZERO)
+      .add(toDecimal(khoroch.operating))
+      .add(toDecimal(khoroch.audit))
+      .add(toDecimal(khoroch.staffTotal)),
   );
 }

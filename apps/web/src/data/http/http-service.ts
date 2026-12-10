@@ -5,6 +5,7 @@ import {
   damageCaseSchema,
   dashboardDailySchema,
   companyCapitalYearSchema,
+  companyClaimsSchema,
   monthlySummarySchema,
   salaryHistorySchema,
   dashboardMonthlySchema,
@@ -262,6 +263,8 @@ export function createHttpService(onUnauthenticated: () => void): HttpDistributi
         `${company(companyId)}/dashboard-monthly?${new URLSearchParams({ year }).toString()}`,
         options,
       ),
+    getCompanyClaims: (companyId, options) =>
+      request(companyClaimsSchema, `${company(companyId)}/company-claims`, options),
     getCompanyCapitalYear: (companyId, year, options) =>
       request(
         companyCapitalYearSchema,

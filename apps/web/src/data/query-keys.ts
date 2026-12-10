@@ -28,6 +28,9 @@ export const queryKeys = {
       "capital",
       year,
     ] as const,
+  /** D164: claims follow both money and stock writes (ledger). */
+  companyClaims: (actorId: string, companyId: string) =>
+    [...companyResource(actorId, companyId, resourceIds.ledger), "company-claims"] as const,
   monthlySummary: (actorId: string, companyId: string, month: string) =>
     [
       ...companyResource(actorId, companyId, resourceIds.dashboardSummary),

@@ -84,7 +84,7 @@ describe("damaged goods stock and damage at the company (D53)", () => {
           products: {
             A: {
               replacements: [{ quantity: "3", unitCost: "8" }],
-              companyRefunds: [{ quantity: "2", unitCost: "9" }],
+              companyRefunds: [{ quantity: "2", unitCost: "9", claim: true }],
             },
           },
         },
@@ -97,7 +97,8 @@ describe("damaged goods stock and damage at the company (D53)", () => {
       grossProfit: "0",
     });
     expect(out.month.profit.net).toBe("0"); // D47 amendment: recovery is not profit
-    expect(out.month.companyPayable.closing).toBe("-18"); // only the refund lowers the payable
+    // D164: the refund is pending until received; nothing lowers the payable yet.
+    expect(out.month.companyPayable).toMatchObject({ closing: "0", damageClaims: "18" });
   });
 
   it("removes written-off pieces from damaged stock with no money effect", () => {

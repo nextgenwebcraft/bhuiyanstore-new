@@ -302,7 +302,9 @@ export const monthlySummarySchema = z.object({
     }),
   ),
   staffTotal: decimalStringSchema,
-  /** salesProfit − operatingCost − Σ monthlyCosts − audit − staffTotal. */
+  /** D164: incentive money received from the company in the month (extra income). */
+  incentiveIncome: decimalStringSchema,
+  /** salesProfit + incentiveIncome − operatingCost − Σ monthlyCosts − audit − staffTotal. */
   netProfit: decimalStringSchema,
   /** The dashboard's নিট প্রফিট for the same month (cash-based staff cost), for comparison. */
   dashboardNetProfit: decimalStringSchema,
