@@ -131,7 +131,7 @@ export function heldDamageValue(
  */
 export function dashboardDamageTotal(input: {
   lots: readonly { rate: DecimalInput; pieces: DecimalInput; amount?: DecimalInput }[];
-  /** Σ damageDeposit + floorDamageDeposit money in the range (`companyPayable.damageRefunds`). */
+  /** Σ damageDeposit + floorDamageDeposit + পুরোনো ড্যামেজ in the range (`companyPayable.damageDeposited`). */
   depositValue: DecimalInput;
 }): string {
   return roundSettlement(toDecimal(heldDamageValue(input.lots)).add(toDecimal(input.depositValue)));

@@ -60,6 +60,7 @@ import {
 } from "@bsd/domain";
 import { loadCompanyAccess, requirePermission, type CompanyAccess } from "./access";
 import { recordAudit } from "./audit";
+import { assertClaimsCovered, CLAIM_MONEY_KINDS } from "./company-claims";
 import type { AppContext, Tx } from "./context";
 import { fromDbDate, toDbDate } from "./dates";
 import { AppError, invalid, parseInput } from "./errors";
@@ -744,6 +745,8 @@ export async function reverseStockEntry(
       if (row.kind === "receipt" || row.kind === "incentive") {
         await ensureStockCovers(tx, access, fromDbDate(row.date), [row.productId]);
       }
+      // D164: a ড্যামেজ জমা whose money was already received may not be undone.
+      if (row.kind === "damageDeposit") await assertClaimsCovered(tx, companyId);
       await recordAudit(tx, ctx, {
         companyId,
         action: "stock.reverse",
@@ -1388,12 +1391,15 @@ async function assertDateHandoverEditable(
  * D155 মাসিক খরচ and D162 অডিট: entered on their own বেতন ও খরচ page, profit only. They are not
  * paid from the day's sales cash, so the date's হাতে জমা (D114) does not lock them (only a closed
  * month does, postingGuard), they never go on a daily sheet and a row keeps its kind on correct.
- * D163 পুরোনো ড্যামেজ (কোম্পানির হিসাব page, no cash) follows the same entry rules.
+ * D163 পুরোনো ড্যামেজ and D164 ড্যামেজ / ইনসেনটিভ রিসিভ (কোম্পানির হিসাব pages, no cash) follow the
+ * same entry rules.
  */
 const PAGE_EXPENSE_KINDS: ReadonlySet<MoneyEntryKind> = new Set([
   "monthlyExpense",
   "auditExpense",
   "companyDamage",
+  "companyIncentiveReceipt",
+  "companyDamageReceipt",
 ]);
 
 function handoverBound(kind: MoneyEntryKind): boolean {
@@ -1401,8 +1407,8 @@ function handoverBound(kind: MoneyEntryKind): boolean {
 }
 
 /**
- * D155/D162/D163: Super Admin and Manager enter মাসিক খরচ, অডিট and পুরোনো ড্যামেজ; a DSR login
- * never does.
+ * D155/D162/D163/D164: Super Admin and Manager enter মাসিক খরচ, অডিট, পুরোনো ড্যামেজ and the
+ * ড্যামেজ / ইনসেনটিভ রিসিভ; a DSR login never does.
  */
 function assertMonthlyExpenseActor(access: CompanyAccess, kind: MoneyEntryKind) {
   if (PAGE_EXPENSE_KINDS.has(kind) && access.loginRoleKind === "dsr") {
@@ -2056,7 +2062,10 @@ export async function postMoneyEntry(
         if (handoverBound(request.kind)) {
           await assertDateHandoverEditable(tx, ctx, companyId, request.date);
         }
-        return insertMoneyEntry(tx, ctx, access, companyId, request, "money.post");
+        const entry = await insertMoneyEntry(tx, ctx, access, companyId, request, "money.post");
+        // D164: a receipt may take only what is pending for its type.
+        if (CLAIM_MONEY_KINDS.has(request.kind)) await assertClaimsCovered(tx, companyId);
+        return entry;
       },
     );
   } catch (error) {
@@ -2122,7 +2131,11 @@ export async function correctMoneyEntry(
           before: { status: "posted", kind: row.kind, amount: plain(row.amount) },
           after: { status: "reversed" },
         });
-        return insertMoneyEntry(tx, ctx, access, companyId, request, "money.correct");
+        const entry = await insertMoneyEntry(tx, ctx, access, companyId, request, "money.correct");
+        if (CLAIM_MONEY_KINDS.has(rowKind) || CLAIM_MONEY_KINDS.has(request.kind)) {
+          await assertClaimsCovered(tx, companyId);
+        }
+        return entry;
       },
     );
   } catch (error) {
@@ -2167,6 +2180,9 @@ export async function reverseMoneyEntry(
         before: { status: "posted" },
         after: { status: "reversed" },
       });
+      if (CLAIM_MONEY_KINDS.has(row.kind as MoneyEntryKind)) {
+        await assertClaimsCovered(tx, companyId);
+      }
       return toMoneyEntry(
         await tx.moneyEntry.findUniqueOrThrow({ where: { id: entryId }, include: moneyInclude }),
       );
@@ -2234,6 +2250,10 @@ export async function deleteMoneyEntry(
         },
       });
       await tx.moneyEntry.delete({ where: { id: entryId } });
+      // D164: a pending entry already received may not go away.
+      if (CLAIM_MONEY_KINDS.has(row.kind as MoneyEntryKind)) {
+        await assertClaimsCovered(tx, companyId);
+      }
     },
   );
 }
@@ -2726,10 +2746,11 @@ export async function dashboardOf(
     to: range.to,
     cutoffDate: active?.cutoffDate ?? null,
     damageSaleValue: total((s) => s.damageSaleValue),
-    // D133: card = held lots + deposits; cash still uses damageSaleValue above.
+    // D133/D164: card = held lots + damage handed over (claims + floor deposits); cash still uses
+    // damageSaleValue above.
     damageTotal: dashboardDamageTotal({
       lots: damageLots,
-      depositValue: run?.output.month.companyPayable.damageRefunds ?? "0",
+      depositValue: run?.output.month.companyPayable.damageDeposited ?? "0",
     }),
     netSales: total((s) => s.netSales),
     salesCash: total((s) => s.salesCash),

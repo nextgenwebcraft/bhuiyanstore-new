@@ -32,9 +32,8 @@ import {
 import {
   companyHishabMonth,
   danOf,
-  firstOfMonth,
   investShare,
-  lastOfMonth,
+  monthKhorochTotal,
   monthOf,
   partnerShares,
   previousDueOpenTotal,
@@ -47,14 +46,14 @@ import {
 import { loadCompanyAccess, requireSuperAdmin, requireSuperAdminView } from "./access";
 import { recordAudit } from "./audit";
 import type { AppContext, Tx } from "./context";
-import { dashboardOf } from "./daily";
 import { AppError, invalid, parseInput } from "./errors";
+import { monthlySummaryOf } from "./history-reports";
 import { runIdempotent } from "./idempotency";
 import { plain, type DecimalLike } from "./numeric";
 
 /**
  * Company Hishab Reports (one company, one year) and the master panel (every company, one year):
- * profit and khoroch are each company's dashboard figures; দান is always 2% of the net. Invest is
+ * profit and khoroch are each company's মাসিক সারসংক্ষেপ figures (D164); দান is always 2% of the net. Invest is
  * the shareholder module's own facts. Nothing posted here moves cash.
  */
 
@@ -99,13 +98,23 @@ async function targetCompanyOf(db: AppContext["db"] | Tx, tenantId: string, comp
   return company;
 }
 
+/**
+ * D164: a company's month for the shareholders is its মাসিক সারসংক্ষেপ: profit = বিক্রয় লাভ +
+ * প্রাপ্ত ইনসেনটিভ, khoroch = every monthly cost (অপারেটিং, মাসিক খরচ, অডিট, কর্মীর খরচ), so profit
+ * − khoroch is that page's নিট লাভ.
+ */
 async function figuresOf(ctx: AppContext, companyId: string, month: string) {
   const access = await loadCompanyAccess(ctx, companyId);
-  const { summary } = await dashboardOf(ctx, access, {
-    from: firstOfMonth(month),
-    to: lastOfMonth(month),
-  });
-  return { profit: summary.salesProfit ?? "0", khoroch: summary.profitCost ?? "0" };
+  const summary = await monthlySummaryOf(ctx, access, month);
+  return {
+    profit: sumAmounts([summary.salesProfit, summary.incentiveIncome]),
+    khoroch: monthKhorochTotal({
+      operating: summary.operatingCost,
+      categories: summary.monthlyCosts,
+      audit: summary.audit,
+      staffTotal: summary.staffTotal,
+    }),
+  };
 }
 
 /** The amount in force at `month`: the latest record on or before it, else zero. */

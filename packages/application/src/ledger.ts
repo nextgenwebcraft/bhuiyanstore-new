@@ -323,14 +323,14 @@ async function rangeInput(
       continue;
     }
     if (entry.kind === "damageDeposit") {
-      // D63: damaged pieces handed to the company for money: they leave damaged stock and the
-      // company returns their value at once (a dispatch plus a money return).
+      // D63: damaged pieces handed to the company for money: they leave damaged stock at once
+      // (a dispatch). D164: the money is a claim, pending until received on the receive page.
       const target = dayProduct(fromDbDate(entry.date), entry.productId);
       const pieces = plain(entry.pieces);
       target.companyDispatched = sumQuantities([target.companyDispatched ?? "0", pieces]);
       target.companyRefunds = [
         ...(target.companyRefunds ?? []),
-        { quantity: pieces, unitCost: plain(entry.unitPrice) ?? "0", ref: entry.id },
+        { quantity: pieces, unitCost: plain(entry.unitPrice) ?? "0", ref: entry.id, claim: true },
       ];
       continue;
     }

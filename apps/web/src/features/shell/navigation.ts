@@ -116,6 +116,8 @@ export const navigation: readonly NavSection[] = [
       item("finance/company-checks", "nav.finance.companyChecks", "finance.view"),
       // D163: পুরোনো ড্যামেজ — entering needs payment.post too (the page hides its form without it).
       item("finance/old-damage", "nav.finance.oldDamage", "finance.view"),
+      // D164: ড্যামেজ ও ইনসেনটিভ রিসিভ — receiving needs payment.post too (form hidden without it).
+      item("finance/claims", "nav.finance.claims", "finance.view"),
     ],
   },
   {
@@ -199,6 +201,7 @@ const hubDefinitions: readonly Omit<Hub, "shortcut">[] = [
       { path: "finance/company-account" },
       { path: "finance/company-checks" },
       { path: "finance/old-damage" },
+      { path: "finance/claims" },
     ],
   },
   {
@@ -339,6 +342,8 @@ const MANAGER_HIDDEN_HUB_EXCEPTIONS: ReadonlySet<string> = new Set([
   "finance/audit",
   // D163 (owner 2026-12-09): পুরোনো ড্যামেজ, entered by Manager and Super Admin.
   "finance/old-damage",
+  // D164 (owner 2026-12-10): ড্যামেজ ও ইনসেনটিভ রিসিভ, entered by Manager and Super Admin.
+  "finance/claims",
 ]);
 
 const managerHides = (workspace: CompanyWorkspace, hub: Hub, path: string) =>

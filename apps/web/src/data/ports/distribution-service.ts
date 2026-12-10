@@ -9,6 +9,7 @@ import type {
   DamageEventRequest,
   DashboardDaily,
   CompanyCapitalYear,
+  CompanyClaims,
   MonthlySummary,
   SalaryHistory,
   DashboardMonthly,
@@ -181,6 +182,8 @@ export interface DistributionService {
     year: string,
     options?: RequestOptions,
   ): Promise<CompanyCapitalYear>;
+  /** D164 ড্যামেজ ও ইনসেনটিভ রিসিভ: pending and received lines from the cutoff. */
+  getCompanyClaims(companyId: string, options?: RequestOptions): Promise<CompanyClaims>;
   /** D148 History → মাসিক সারসংক্ষেপ for one month. */
   getMonthlySummary(
     companyId: string,

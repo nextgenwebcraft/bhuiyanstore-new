@@ -106,6 +106,7 @@ export {
 export { capitalDays, capitalStats, type CapitalDay, type CapitalStats } from "./month/capital";
 export {
   monthKhoroch,
+  monthKhorochTotal,
   monthNetProfit,
   type CategoryKhoroch,
   type KhorochEntry,
@@ -183,6 +184,15 @@ export {
   type DamageLineProgress,
   type DamageOrigin,
 } from "./month/damage-case";
+export {
+  companyClaimLedger,
+  type ClaimEvent,
+  type ClaimLedger,
+  type ClaimLedgerLine,
+  type ClaimSide,
+  type ClaimTotals,
+  type ClaimType,
+} from "./month/company-claims";
 export {
   staffNet,
   staffStatementView,

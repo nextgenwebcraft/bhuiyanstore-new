@@ -50,6 +50,9 @@ const KHOROCH_KINDS = (Object.keys(MONEY_KIND_EFFECTS) as MoneyKind[]).filter((k
   return expense === "category" || expense === "salary";
 });
 
+/** D164: received incentive money, the মাসিক সারসংক্ষেপ's extra income. */
+const INCOME_KINDS: readonly MoneyKind[] = ["companyIncentiveReceipt"];
+
 function parseMonth(value: unknown): string {
   const parsed = monthSchema.safeParse(value);
   if (!parsed.success) throw invalid("month", "validation.month.invalid");
@@ -67,9 +70,22 @@ export async function getMonthlySummary(
 ): Promise<MonthlySummary> {
   const access = await requirePermission(ctx, companyId, "report.profit_view");
   requireAll(access, ["inventory.cost_view", "finance.view"]);
-  const today = todayBusinessDate();
   const month = parseMonth(monthInput);
-  if (month > monthOf(today)) throw invalid("month", "validation.month.invalid");
+  if (month > monthOf(todayBusinessDate())) throw invalid("month", "validation.month.invalid");
+  return monthlySummaryOf(ctx, access, month);
+}
+
+/**
+ * The মাসিক সারসংক্ষেপ of a month not in the future, with no permission check (callers check):
+ * also the master panel's শেয়ারহোল্ডার profit (D164).
+ */
+export async function monthlySummaryOf(
+  ctx: AppContext,
+  access: CompanyAccess,
+  month: string,
+): Promise<MonthlySummary> {
+  const companyId = access.company.id;
+  const today = todayBusinessDate();
   const from = firstOfMonth(month);
   const to = lastOfMonth(month) > today ? today : lastOfMonth(month);
 
@@ -83,13 +99,21 @@ export async function getMonthlySummary(
             companyId,
             status: "posted",
             date: { gte: toDbDate(start), lte: toDbDate(to) },
-            kind: { in: KHOROCH_KINDS },
+            kind: { in: [...KHOROCH_KINDS, ...INCOME_KINDS] },
           },
           select: { kind: true, amount: true, staffId: true, expenseCategoryId: true },
         })
       : [];
+  // D164: incentive money received from the company this month is extra income.
+  const incentiveIncome = sumAmounts([
+    "0",
+    ...entries
+      .filter((e) => INCOME_KINDS.includes(e.kind as MoneyKind))
+      .map((e) => plain(e.amount)),
+  ]);
+  const khorochEntries = entries.filter((e) => KHOROCH_KINDS.includes(e.kind as MoneyKind));
 
-  const staffIds = [...new Set(entries.flatMap((e) => (e.staffId ? [e.staffId] : [])))];
+  const staffIds = [...new Set(khorochEntries.flatMap((e) => (e.staffId ? [e.staffId] : [])))];
   const [assignments, staffRows, tenantRoles, pending, monthlyCategories] = await Promise.all([
     ctx.db.staffAssignment.findMany({
       where: {
@@ -126,7 +150,7 @@ export async function getMonthlySummary(
   const nameOf = new Map(staffRows.map((s) => [s.id, s.name]));
 
   const khoroch = monthKhoroch(
-    entries.map((e) => ({
+    khorochEntries.map((e) => ({
       kind: e.kind as MoneyKind,
       amount: plain(e.amount),
       ...(e.staffId ? { staffId: e.staffId } : {}),
@@ -171,7 +195,8 @@ export async function getMonthlySummary(
     audit: khoroch.audit,
     roles,
     staffTotal: khoroch.staffTotal,
-    netProfit: monthNetProfit(salesProfit, khoroch),
+    incentiveIncome: roundSettlement(incentiveIncome),
+    netProfit: monthNetProfit(salesProfit, khoroch, incentiveIncome),
     dashboardNetProfit: roundSettlement(summary.netProfit ?? "0"),
     salaryPendingCount: pending,
   });

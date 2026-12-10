@@ -387,6 +387,8 @@ export const moneyEntryKinds = [
   "monthlyExpense",
   "auditExpense",
   "companyDamage",
+  "companyIncentiveReceipt",
+  "companyDamageReceipt",
 ] as const;
 
 export type MoneyEntryKind = (typeof moneyEntryKinds)[number];
@@ -459,6 +461,9 @@ export const moneyKindPermission: Record<MoneyEntryKind, PermissionId> = {
   auditExpense: "payment.post",
   /** D163 পুরোনো ড্যামেজ: Super Admin and Manager (a DSR login is refused in the use case). */
   companyDamage: "payment.post",
+  /** D164 ড্যামেজ ও ইনসেনটিভ রিসিভ: Super Admin and Manager (a DSR login is refused). */
+  companyIncentiveReceipt: "payment.post",
+  companyDamageReceipt: "payment.post",
 };
 
 /** Kinds that need an expense category. */

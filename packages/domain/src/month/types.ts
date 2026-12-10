@@ -173,7 +173,16 @@ export type ProductDayInput = {
    * lowers what we owe the company only (D47 amendment: not profit); stock and gross profit are
    * unchanged.
    */
-  companyRefunds?: readonly { quantity: DecimalInput; unitCost: DecimalInput; ref?: string }[];
+  companyRefunds?: readonly {
+    quantity: DecimalInput;
+    unitCost: DecimalInput;
+    ref?: string;
+    /**
+     * D164: a ড্যামেজ জমা (কোম্পানিতে জমা page): the pieces leave now, the money is pending until
+     * received on the receive page. Without it (a damage case refund) the money is received.
+     */
+    claim?: boolean;
+  }[];
   /**
    * D131: saleable floor stock returned to the company as money from a named batch. Pieces leave
    * that batch; quantity × unitCost raises the damage balance (same money effect as companyRefunds)
@@ -274,8 +283,12 @@ export type MoneyKind =
   | "monthlyExpense"
   /** D162: অডিট cost: profit only, no cash, no category. */
   | "auditExpense"
-  /** D163: পুরোনো ড্যামেজ money the company owes us: raises the damage part, no cash. */
-  | "companyDamage";
+  /** D163/D164: পুরোনো ড্যামেজ money the company owes us: pending until received, no cash. */
+  | "companyDamage"
+  /** D164: incentive money received from the company (raises the incentive part, income). */
+  | "companyIncentiveReceipt"
+  /** D164: damage money received from the company (raises the damage part). */
+  | "companyDamageReceipt";
 
 /** The owed buckets in recovery/allocation order: advance, then loan, then shortage. */
 export const owedBuckets = ["advance", "loan", "shortage"] as const;
@@ -572,8 +585,15 @@ export type MonthResult = {
     /** Σ excess receipt bills: goods received beyond what was ordered. */
     receipts: string;
     deposits: string;
+    /** Incentive money that lowered the balance: rebates and received incentive (D164). */
     incentives: string;
+    /** Damage money that lowered the balance: floor damage deposits and received damage (D164). */
     damageRefunds: string;
+    /** D164: incentive / damage money the company now owes us (pending when entered). */
+    incentiveClaims: string;
+    damageClaims: string;
+    /** D133/D164: damage value handed to the company: damage claims + floor damage deposits. */
+    damageDeposited: string;
     /** D63: money put in so a deposit never takes the cash book below zero. */
     investments: string;
     closing: string;
@@ -683,8 +703,11 @@ export type CompanyEntryKind =
   | "incentive"
   | "rebate"
   | "damageRefund"
-  /** D163: পুরোনো ড্যামেজ money (no product), same effect as `damageRefund`. */
+  /** D163/D164: পুরোনো ড্যামেজ money (no product): pending, a memo until received. */
   | "damage"
+  /** D164: incentive / damage money received from the company (the receive page). */
+  | "incentiveReceived"
+  | "damageReceived"
   | "freeGoods"
   | "replacement"
   | "investment";
@@ -719,6 +742,11 @@ export type CompanyEntryResult = {
   fromDeposit?: string;
   /** Order only (D63): the group of orders posted together. */
   group?: string;
+  /**
+   * D164: money the company owes us, not yet received (a money incentive, পুরোনো ড্যামেজ or a
+   * ড্যামেজ জমা of damaged pieces). A memo: it moves no balance until received.
+   */
+  pending?: boolean;
   /** What we owe the company after this entry (negative = money deposited with it). */
   balance: string;
   /** D63: the damage and incentive parts of the deposited money after this entry. */

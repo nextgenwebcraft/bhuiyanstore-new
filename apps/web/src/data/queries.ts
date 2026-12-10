@@ -166,6 +166,16 @@ export function useDashboardMonthly(companyId: string, year: string, enabled = t
   });
 }
 
+/** D164 ড্যামেজ ও ইনসেনটিভ রিসিভ. */
+export function useCompanyClaims(companyId: string) {
+  const service = useService();
+  const actorId = useActorId();
+  return useQuery({
+    queryKey: queryKeys.companyClaims(actorId, companyId),
+    queryFn: ({ signal }) => service.getCompanyClaims(companyId, { signal }),
+  });
+}
+
 /** D146 History → সারাংশ. */
 export function useCompanyCapitalYear(companyId: string, year: string) {
   const service = useService();

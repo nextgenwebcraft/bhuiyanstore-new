@@ -274,11 +274,19 @@ describe("SR owed is an accrued SR incentive (D55)", () => {
 });
 
 describe("company money incentive stays out of profit and the book (rule 6)", () => {
-  it("lowers the company payable only", () => {
+  it("lowers the company payable only when received (D164)", () => {
     const out = computeMonth({
       products: [],
       opening: { products: {}, companyPayable: "1000" },
-      days: [{ date: "2026-11-01", money: [{ kind: "companyIncentive", amount: "120" }] }],
+      days: [
+        { date: "2026-11-01", money: [{ kind: "companyIncentive", amount: "120" }] },
+        { date: "2026-11-03", money: [{ kind: "companyIncentiveReceipt", amount: "120" }] },
+      ],
+    });
+    expect(out.companyEntries[0]).toMatchObject({
+      kind: "incentive",
+      pending: true,
+      balance: "1000",
     });
     expect(out.month.companyPayable.closing).toBe("880");
     expect(out.month.profit.net).toBe("0");

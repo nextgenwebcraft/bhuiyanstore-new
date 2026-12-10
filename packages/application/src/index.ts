@@ -87,6 +87,7 @@ export {
   saveDsrDay,
   submitDsrHandover,
 } from "./daily";
+export { getCompanyClaims } from "./company-claims";
 export { ensureFixedLoginRoles, LOGIN_ROLE_NAMES, type LoginRoleKind } from "./fixed-roles";
 export {
   listHistoryDsrDays,

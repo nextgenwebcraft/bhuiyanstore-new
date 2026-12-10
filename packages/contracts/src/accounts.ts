@@ -191,3 +191,48 @@ export const payrollTransitionRequestSchema = z.object({
   attendanceBonus: amountSchema.nullable().default(null),
 });
 export type PayrollTransitionRequest = z.input<typeof payrollTransitionRequestSchema>;
+
+// ---------------------------------------------------------------- D164 company claims
+
+/** D164: what the company owes us in money: incentive or damage. */
+export const companyClaimTypes = ["incentive", "damage"] as const;
+export type CompanyClaimType = (typeof companyClaimTypes)[number];
+
+/**
+ * Where a line comes from: a pending money incentive, পুরোনো ড্যামেজ or ড্যামেজ জমা (damaged
+ * pieces handed to the company), or a receipt posted on the receive page.
+ */
+export const companyClaimSources = [
+  "companyIncentive",
+  "companyDamage",
+  "damageDeposit",
+  "receipt",
+] as const;
+export type CompanyClaimSource = (typeof companyClaimSources)[number];
+
+const claimTotalsSchema = z.object({ claimed: money, received: money, pending: money });
+
+/** D164 ড্যামেজ ও ইনসেনটিভ রিসিভ: one pending or received line, with the type's pending after it. */
+export const companyClaimLineSchema = z.object({
+  /** The money entry (or stock entry, for ড্যামেজ জমা) behind the line. */
+  id: idSchema,
+  date: businessDateSchema,
+  type: z.enum(companyClaimTypes),
+  side: z.enum(["claim", "receipt"]),
+  source: z.enum(companyClaimSources),
+  amount: money,
+  pendingAfter: money,
+  productName: z.string().nullable(),
+  pieces: decimalStringSchema.nullable(),
+  note: z.string().nullable(),
+});
+export type CompanyClaimLine = z.infer<typeof companyClaimLineSchema>;
+
+/** D164: every claim and receipt from the cutoff to today, and the totals per type. */
+export const companyClaimsSchema = z.object({
+  cutoffDate: businessDateSchema.nullable(),
+  incentive: claimTotalsSchema,
+  damage: claimTotalsSchema,
+  lines: z.array(companyClaimLineSchema),
+});
+export type CompanyClaims = z.infer<typeof companyClaimsSchema>;
