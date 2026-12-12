@@ -232,6 +232,10 @@ describe("computeMonth golden month", () => {
       incentiveBalance: "0",
       undeliveredOpening: "500", // A: 50 Ã— 10
       undeliveredClosing: "20", // A: 2 Ã— 10
+      checkDueOpening: "0",
+      checkOrders: "0",
+      checkPayments: "0",
+      checkDueClosing: "0",
     });
     const staff = Object.fromEntries(out.month.staff.map((s) => [s.staffId, s]));
     expect(staff.d1?.closing.shortage).toBe("20");
@@ -364,6 +368,10 @@ describe("computeMonth company account (D33)", () => {
       incentiveBalance: "120",
       undeliveredOpening: "480",
       undeliveredClosing: "0",
+      checkDueOpening: "0",
+      checkOrders: "0",
+      checkPayments: "0",
+      checkDueClosing: "0",
     });
     expect(out.closing.companyPayable).toBe("532.5");
   });

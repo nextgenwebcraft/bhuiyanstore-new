@@ -29,6 +29,8 @@ const PAGE_SIZE = 25;
 /** The summary figures, in this order, as one compact strip above the statement. */
 const CARDS = [
   "balance",
+  "checkDue",
+  "totalOwed",
   "totalCash",
   "damageBalance",
   "incentiveBalance",
@@ -180,7 +182,7 @@ function Account({
         <PageWarnings warnings={data.warnings} />
       </div>
       <div className="overflow-hidden rounded-lg border border-border bg-border print:hidden">
-        <dl className="grid grid-cols-2 gap-px sm:grid-cols-3 lg:grid-cols-5">
+        <dl className="grid grid-cols-2 gap-px sm:grid-cols-3 lg:grid-cols-6">
           {columns.map((c) => {
             const current = c.key === "balance";
             const pieces =
@@ -196,7 +198,9 @@ function Account({
                     ? t("companyAccount.balanceHint")
                     : c.key === "undeliveredValue"
                       ? t("companyAccount.undeliveredHint")
-                      : undefined
+                      : c.key === "totalOwed"
+                        ? t("companyAccount.totalOwedHint")
+                        : undefined
                 }
               >
                 <dt className="text-[11px] leading-snug text-text-muted">{labelOf(c.label)}</dt>

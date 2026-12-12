@@ -144,6 +144,34 @@ export function upgradeClosing(snapshot: MonthClosing): MonthClosing {
   };
 }
 
+/**
+ * D166: a month-close snapshot stored before the cheque due was carried has none; fill it from the
+ * cheque tables as at the month's last day (cheque-paid bills − cheque repayments), the same
+ * movements the engine counts.
+ */
+async function withCheckDue(
+  db: Db,
+  companyId: string,
+  opening: MonthOpening,
+  monthEnd: string,
+): Promise<MonthOpening> {
+  if (opening.companyCheckDue !== undefined) return opening;
+  const end = toDbDate(monthEnd);
+  const [charges, payments] = await Promise.all([
+    db.companyCheckCharge.aggregate({
+      where: { companyId, status: "posted", stockEntry: { status: "posted", date: { lte: end } } },
+      _sum: { amount: true },
+    }),
+    db.moneyEntry.aggregate({
+      where: { companyId, status: "posted", kind: "companyCheckPayment", date: { lte: end } },
+      _sum: { amount: true },
+    }),
+  ]);
+  const charged = new Decimal(charges._sum.amount === null ? "0" : plain(charges._sum.amount));
+  const paid = new Decimal(payments._sum.amount === null ? "0" : plain(payments._sum.amount));
+  return { ...opening, companyCheckDue: charged.sub(paid).toString() };
+}
+
 export type ActiveOpening = { sessionId: string; cutoffDate: string; opening: MonthOpening };
 
 /** The live opening (cutoff date saved, D43) as the engine's first opening; null before. */
@@ -515,10 +543,15 @@ export async function runLedger(
     if (snapshot) {
       // A snapshot stored before the cash book has no account balances (D52): the engine
       // starts the accounts at 0 and warns once; reopening and closing again fixes it.
-      opening = {
-        ...upgradeClosing(snapshot),
-        ...(snapshot.cashAccounts ? {} : { cashSnapshotMissing: true }),
-      };
+      opening = await withCheckDue(
+        db,
+        companyId,
+        {
+          ...upgradeClosing(snapshot),
+          ...(snapshot.cashAccounts ? {} : { cashSnapshotMissing: true }),
+        },
+        lastOfMonth(month),
+      );
     } else {
       opening = await engineClosing(
         rangeRequest(db, tenantId, companyId, start, lastOfMonth(month), opening),
@@ -573,10 +606,15 @@ export async function runLedgerMonths(
     runs.push({ cutoffDate: active.cutoffDate, from: start, to: end, input: input.days, output });
     const snapshot = closed.get(month);
     opening = snapshot
-      ? {
-          ...upgradeClosing(snapshot),
-          ...(snapshot.cashAccounts ? {} : { cashSnapshotMissing: true }),
-        }
+      ? await withCheckDue(
+          db,
+          companyId,
+          {
+            ...upgradeClosing(snapshot),
+            ...(snapshot.cashAccounts ? {} : { cashSnapshotMissing: true }),
+          },
+          lastOfMonth(month),
+        )
       : output.closing;
     start = firstOfMonth(shiftMonth(month, 1));
   }

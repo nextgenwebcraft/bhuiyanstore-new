@@ -10,6 +10,7 @@ import {
   partnerPayResultSchema,
   previousDueCreateRequestSchema,
   previousDueListSchema,
+  previousDueMonthSchema,
   previousDueReduceRequestSchema,
   previousDueSchema,
   previousDueUpdateRequestSchema,
@@ -24,6 +25,7 @@ import {
   type PartnerPayoutMonth,
   type PartnerPayResult,
   type PreviousDueList,
+  type PreviousDueMonth,
   type PreviousDueRecord,
   type PreviousDueReduceRequest,
   type ShareholderList,
@@ -37,6 +39,8 @@ import {
   monthOf,
   partnerShares,
   previousDueOpenTotal,
+  previousDueOpeningAt,
+  previousDuePayable,
   profitPerLakh,
   roundSettlement,
   sumAmounts,
@@ -566,11 +570,14 @@ export async function getMasterHishabYear(
       where: { tenantId: ctx.actor.tenantId },
       select: { amount: true },
     }),
+    // D167: every payment (not only this year's), for each month's opening total.
     ctx.db.previousDueReduction.findMany({
-      where: { tenantId: ctx.actor.tenantId, month: { startsWith: year } },
+      where: { tenantId: ctx.actor.tenantId },
       select: { month: true, amount: true },
     }),
   ]);
+  const remainingDues = dueRows.map((row) => plain(row.amount));
+  const duePayments = reductions.map((row) => ({ month: row.month, amount: plain(row.amount) }));
   // Closed (inactive) shareholders get no share and their invest stays out of every company's
   // pool, so the open partners split the full distributable profit of the companies they are in.
   const listedPeople = people.filter((person) => person.active);
@@ -608,6 +615,7 @@ export async function getMasterHishabYear(
         companies: rows.map((row) => ({ companyId: row.companyId, totalProfit: row.totalProfit })),
         totalProfit: shares.totalProfit,
         previousDueTotal: roundSettlement(dueApplied),
+        previousDueOpening: previousDueOpeningAt(remainingDues, duePayments, month),
         distributableProfit: shares.distributableProfit,
         totalDan: danOf(shares.totalProfit),
         invest,
@@ -631,15 +639,89 @@ export async function getMasterHishabYear(
   });
 }
 
-function previousDueRecordOf(row: {
-  id: string;
-  reason: string;
-  amount: DecimalLike;
-}): PreviousDueRecord {
+function previousDueRecordOf(
+  row: { id: string; reason: string; amount: DecimalLike },
+  paid = "0",
+): PreviousDueRecord {
+  const amount = roundSettlement(plain(row.amount));
   return previousDueSchema.parse({
     id: row.id,
     reason: row.reason,
-    amount: roundSettlement(plain(row.amount)),
+    amount,
+    paid: roundSettlement(paid),
+    total: roundSettlement(toDecimal(amount).add(toDecimal(paid))),
+  });
+}
+
+/** D167: Σ পরিশোধ of one due. */
+async function paidOf(db: AppContext["db"] | Tx, previousDueId: string): Promise<string> {
+  const rows = await db.previousDueReduction.findMany({
+    where: { previousDueId },
+    select: { amount: true },
+  });
+  return sumAmounts(["0", ...rows.map((row) => plain(row.amount))]);
+}
+
+/** D167: every company's net profit (totalProfit) for one month, as the master grid shows it. */
+async function monthTotalProfit(ctx: AppContext, month: string): Promise<string> {
+  const companies = await companiesOf(ctx);
+  const today = monthOf(todayBusinessDate());
+  const figures = await Promise.all(
+    companies.map(async (company) => ({
+      company,
+      ...(await todayCappedFigures(ctx, company.id, month, today)),
+    })),
+  );
+  const rows = companyHishabMonth(
+    figures.map((entry) => ({
+      companyId: entry.company.id,
+      companyName: entry.company.name,
+      profit: entry.profit,
+      khoroch: entry.khoroch,
+    })),
+  );
+  return sumAmounts(["0", ...rows.map((row) => row.totalProfit)]);
+}
+
+/** D167: Σ পরিশোধ against one month. */
+async function monthPaidOf(db: AppContext["db"] | Tx, tenantId: string, month: string) {
+  const rows = await db.previousDueReduction.findMany({
+    where: { tenantId, month },
+    select: { amount: true },
+  });
+  return sumAmounts(["0", ...rows.map((row) => plain(row.amount))]);
+}
+
+/** D167: partners already paid for the month — its পরিশোধ is then fixed. */
+async function partnersPaidIn(db: AppContext["db"] | Tx, tenantId: string, month: string) {
+  const count = await db.shareholderPayout.count({
+    where: { shareholder: { tenantId }, month },
+  });
+  return count > 0;
+}
+
+/**
+ * D167: the month a পরিশোধ is taken from: every company's net profit, what the month already
+ * paid off Previous Due, and what may still be paid.
+ */
+export async function getPreviousDueMonth(
+  ctx: AppContext,
+  companyId: string,
+  monthInput: unknown,
+): Promise<PreviousDueMonth> {
+  await requireMaster(ctx, companyId);
+  const month = parseMonth(monthInput);
+  const [totalProfit, paid, partnersPaid] = await Promise.all([
+    monthTotalProfit(ctx, month),
+    monthPaidOf(ctx.db, ctx.actor.tenantId, month),
+    partnersPaidIn(ctx.db, ctx.actor.tenantId, month),
+  ]);
+  return previousDueMonthSchema.parse({
+    month,
+    totalProfit: roundSettlement(totalProfit),
+    paid: roundSettlement(paid),
+    payable: previousDuePayable(totalProfit, paid),
+    partnersPaid,
   });
 }
 
@@ -649,14 +731,41 @@ export async function listPreviousDues(
   companyId: string,
 ): Promise<PreviousDueList> {
   await requireMaster(ctx, companyId);
-  const rows = await ctx.db.previousDue.findMany({
-    where: { tenantId: ctx.actor.tenantId },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  const items = rows.map(previousDueRecordOf);
+  const [rows, payments, payouts] = await Promise.all([
+    ctx.db.previousDue.findMany({
+      where: { tenantId: ctx.actor.tenantId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+    ctx.db.previousDueReduction.findMany({
+      where: { tenantId: ctx.actor.tenantId },
+      include: { previousDue: { select: { reason: true } } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    }),
+    ctx.db.shareholderPayout.findMany({
+      where: { shareholder: { tenantId: ctx.actor.tenantId } },
+      select: { month: true },
+      distinct: ["month"],
+    }),
+  ]);
+  const paidByDue = new Map<string, string>();
+  for (const payment of payments) {
+    const now = paidByDue.get(payment.previousDueId) ?? "0";
+    paidByDue.set(payment.previousDueId, sumAmounts([now, plain(payment.amount)]));
+  }
+  const paidMonths = new Set(payouts.map((payout) => payout.month));
+  const items = rows.map((row) => previousDueRecordOf(row, paidByDue.get(row.id) ?? "0"));
   return previousDueListSchema.parse({
     items,
     openTotal: previousDueOpenTotal(items.map((item) => item.amount)),
+    payments: payments.map((payment) => ({
+      id: payment.id,
+      previousDueId: payment.previousDueId,
+      reason: payment.previousDue.reason,
+      month: payment.month,
+      amount: roundSettlement(plain(payment.amount)),
+      createdAt: payment.createdAt.toISOString(),
+      locked: paidMonths.has(payment.month),
+    })),
   });
 }
 
@@ -722,7 +831,7 @@ export async function updatePreviousDue(
         before: { reason: existing.reason, amount: plain(existing.amount) },
         after: { reason: updated.reason, amount: plain(updated.amount) },
       });
-      return previousDueRecordOf(updated);
+      return previousDueRecordOf(updated, await paidOf(tx, updated.id));
     },
   );
 }
@@ -738,6 +847,9 @@ export async function deletePreviousDue(
       where: { id: previousDueId, tenantId: ctx.actor.tenantId },
     });
     if (!existing) throw invalid("previousDueId", "validation.previousDue.unknown");
+    // D167: a due with পরিশোধ would take past months' partner profit with it.
+    const payments = await tx.previousDueReduction.count({ where: { previousDueId: existing.id } });
+    if (payments > 0) throw invalid("previousDueId", "validation.previousDue.hasPayments");
     await tx.previousDue.delete({ where: { id: existing.id } });
     await recordAudit(tx, ctx, {
       companyId,
@@ -750,9 +862,10 @@ export async function deletePreviousDue(
 }
 
 /**
- * Apply an amount from one Previous Due against one month's profit (D128): lowers the due's
- * remaining balance and records a reduction so that month's distributable profit is cut by the
- * same amount.
+ * পরিশোধ (D128, D167): pay an amount off one Previous Due against one month's net profit. Lowers
+ * the due's remaining balance and records a reduction so that month's distributable profit is cut
+ * by the same amount. D167: never more than the month's profit left, and not once partners have
+ * been paid for that month.
  */
 export async function applyPreviousDueReduction(
   ctx: AppContext,
@@ -762,6 +875,8 @@ export async function applyPreviousDueReduction(
 ): Promise<PreviousDueRecord> {
   await requireMaster(ctx, companyId, true);
   const request = parseInput(previousDueReduceRequestSchema, input) as PreviousDueReduceRequest;
+  // The month's profit runs the month engine for every company: outside the write transaction.
+  const totalProfit = await monthTotalProfit(ctx, request.month);
   return runIdempotent(
     ctx,
     {
@@ -779,6 +894,16 @@ export async function applyPreviousDueReduction(
       const cut = toDecimal(request.amount);
       if (cut.lte(0)) throw invalid("amount", "validation.previousDue.reduceAmount");
       if (cut.gt(remaining)) throw invalid("amount", "validation.previousDue.exceedsRemaining");
+      if (await partnersPaidIn(tx, ctx.actor.tenantId, request.month)) {
+        throw invalid("month", "validation.previousDue.monthPaid");
+      }
+      const payable = previousDuePayable(
+        totalProfit,
+        await monthPaidOf(tx, ctx.actor.tenantId, request.month),
+      );
+      if (cut.gt(toDecimal(payable))) {
+        throw invalid("amount", "validation.previousDue.exceedsProfit");
+      }
       const nextAmount = roundSettlement(remaining.sub(cut));
       const updated = await tx.previousDue.update({
         where: { id: due.id },
@@ -805,9 +930,53 @@ export async function applyPreviousDueReduction(
           reduced: request.amount,
         },
       });
-      return previousDueRecordOf(updated);
+      return previousDueRecordOf(updated, await paidOf(tx, updated.id));
     },
   );
+}
+
+/**
+ * D167: cancel a পরিশোধ — the amount goes back onto its Previous Due and off the month's cut.
+ * Refused once partners have been paid for that month.
+ */
+export async function cancelPreviousDueReduction(
+  ctx: AppContext,
+  companyId: string,
+  reductionId: string,
+): Promise<PreviousDueRecord> {
+  await requireMaster(ctx, companyId, true);
+  return ctx.db.$transaction(async (tx) => {
+    const reduction = await tx.previousDueReduction.findFirst({
+      where: { id: reductionId, tenantId: ctx.actor.tenantId },
+      include: { previousDue: true },
+    });
+    if (!reduction) throw invalid("reductionId", "validation.previousDue.paymentUnknown");
+    if (await partnersPaidIn(tx, ctx.actor.tenantId, reduction.month)) {
+      throw invalid("reductionId", "validation.previousDue.monthPaid");
+    }
+    const restored = roundSettlement(
+      toDecimal(plain(reduction.previousDue.amount)).add(toDecimal(plain(reduction.amount))),
+    );
+    const updated = await tx.previousDue.update({
+      where: { id: reduction.previousDueId },
+      data: { amount: restored },
+    });
+    await tx.previousDueReduction.delete({ where: { id: reduction.id } });
+    await recordAudit(tx, ctx, {
+      companyId,
+      action: "previousDue.cancelPayment",
+      resourceType: "previousDue",
+      resourceId: reduction.previousDueId,
+      before: {
+        amount: plain(reduction.previousDue.amount),
+        paymentId: reduction.id,
+        month: reduction.month,
+        paid: plain(reduction.amount),
+      },
+      after: { amount: restored },
+    });
+    return previousDueRecordOf(updated, await paidOf(tx, updated.id));
+  });
 }
 
 const payoutInclude = {

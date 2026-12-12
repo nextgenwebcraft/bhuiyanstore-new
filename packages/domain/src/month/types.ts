@@ -86,6 +86,8 @@ export type MonthOpening = {
   /** D63: the damage and incentive parts of the money deposited with the company; default 0. */
   companyDamageBalance?: DecimalInput;
   companyIncentiveBalance?: DecimalInput;
+  /** D166: still owed on company cheques (never part of companyPayable); default 0. */
+  companyCheckDue?: DecimalInput;
   /**
    * Cash and bank book opening balance by account (D52), from the opening's cash lines. The key
    * `""` is the "no account" bucket.
@@ -605,6 +607,11 @@ export type MonthResult = {
     /** Billed value of goods ordered and not yet received, at the start and end of the range. */
     undeliveredOpening: string;
     undeliveredClosing: string;
+    /** D166: owed on company cheques at the start and end; cheque-paid bills and repayments. */
+    checkDueOpening: string;
+    checkOrders: string;
+    checkPayments: string;
+    checkDueClosing: string;
   };
   profit: {
     gross: string;
@@ -665,6 +672,11 @@ export type MonthClosing = {
   shopDue: Record<ShopId, string>;
   staff: Record<StaffId, StaffBalanceValues>;
   companyPayable: string;
+  /**
+   * D166: still owed on company cheques. Absent in snapshots stored before it: the application
+   * fills it from the cheque tables.
+   */
+  companyCheckDue?: string;
   /** D63: absent in snapshots stored before the balance parts; read as 0. */
   companyDamageBalance?: string;
   companyIncentiveBalance?: string;
@@ -708,6 +720,8 @@ export type CompanyEntryKind =
   /** D164: incentive / damage money received from the company (the receive page). */
   | "incentiveReceived"
   | "damageReceived"
+  /** D166: a cheque repayment: lowers the cheque due, never the balance. */
+  | "checkPayment"
   | "freeGoods"
   | "replacement"
   | "investment";
@@ -740,6 +754,8 @@ export type CompanyEntryResult = {
   fromDamage?: string;
   fromIncentive?: string;
   fromDeposit?: string;
+  /** Order only (D166): the bill paid by company cheque (moves the cheque due, not the balance). */
+  fromCheck?: string;
   /** Order only (D63): the group of orders posted together. */
   group?: string;
   /**

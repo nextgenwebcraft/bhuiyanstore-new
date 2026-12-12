@@ -156,8 +156,10 @@ export const masterHishabYearSchema = z.object({
       month: monthSchema,
       companies: z.array(z.object({ companyId: idSchema, totalProfit: decimalStringSchema })),
       totalProfit: decimalStringSchema,
-      /** Amount applied from Previous Due against this month's profit. */
+      /** পরিশোধ (D167): Previous Due paid off against this month's profit. */
       previousDueTotal: decimalStringSchema,
+      /** D167: ডিস্ট্রিবিউটর ওপেনিং খরচ — every Previous Due still open at the start of the month. */
+      previousDueOpening: decimalStringSchema,
       /** totalProfit after Previous Due applications for the shareholder split (D128). */
       distributableProfit: decimalStringSchema,
       totalDan: decimalStringSchema,
@@ -173,7 +175,11 @@ export type MasterHishabYear = z.infer<typeof masterHishabYearSchema>;
 export const previousDueSchema = z.object({
   id: idSchema,
   reason: z.string(),
+  /** What is still open (অবশিষ্ট). */
   amount: decimalStringSchema,
+  /** D167: everything paid off it so far, and the whole due (paid + amount). */
+  paid: decimalStringSchema,
+  total: decimalStringSchema,
 });
 export type PreviousDueRecord = z.infer<typeof previousDueSchema>;
 
@@ -195,10 +201,25 @@ export const previousDueUpdateRequestSchema = z.object({
 });
 export type PreviousDueUpdateRequest = z.input<typeof previousDueUpdateRequestSchema>;
 
+/** D167: one পরিশোধ — part of a Previous Due paid off against one month's net profit. */
+export const previousDuePaymentSchema = z.object({
+  id: idSchema,
+  previousDueId: idSchema,
+  reason: z.string(),
+  month: monthSchema,
+  amount: decimalStringSchema,
+  createdAt: z.string(),
+  /** Partners were already paid for that month: the payment can no longer be cancelled. */
+  locked: z.boolean(),
+});
+export type PreviousDuePayment = z.infer<typeof previousDuePaymentSchema>;
+
 export const previousDueListSchema = z.object({
   items: z.array(previousDueSchema),
   /** Sum of amounts where amount > 0. */
   openTotal: decimalStringSchema,
+  /** D167: every পরিশোধ, newest first. */
+  payments: z.array(previousDuePaymentSchema),
 });
 export type PreviousDueList = z.infer<typeof previousDueListSchema>;
 
@@ -211,6 +232,20 @@ export const previousDueReduceRequestSchema = z.object({
   }),
 });
 export type PreviousDueReduceRequest = z.input<typeof previousDueReduceRequestSchema>;
+
+/**
+ * D167: the month a পরিশোধ is taken from — every company's net profit that month, what the month
+ * already paid off Previous Due, and what may still be paid (never more than the profit left).
+ */
+export const previousDueMonthSchema = z.object({
+  month: monthSchema,
+  totalProfit: decimalStringSchema,
+  paid: decimalStringSchema,
+  payable: decimalStringSchema,
+  /** Partners were already paid for the month: no পরিশোধ may be added or cancelled. */
+  partnersPaid: z.boolean(),
+});
+export type PreviousDueMonth = z.infer<typeof previousDueMonthSchema>;
 
 /** One company's part of a partner's monthly share (D143). */
 export const partnerShareLineSchema = z.object({

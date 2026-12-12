@@ -293,12 +293,16 @@ export const queryKeys = {
     [...companyResource(actorId, companyId, resourceIds.shareMonth), "list", month] as const,
   previousDues: (actorId: string, companyId: string) =>
     companyResource(actorId, companyId, resourceIds.previousDue),
+  previousDueMonth: (actorId: string, companyId: string, month: string) =>
+    [...companyResource(actorId, companyId, resourceIds.previousDue), "month", month] as const,
   companyCheckDues: (actorId: string, companyId: string) =>
     [...companyResource(actorId, companyId, resourceIds.companyCheck), "dues"] as const,
   companyCheckPicker: (actorId: string, companyId: string) =>
     [...companyResource(actorId, companyId, resourceIds.companyCheck), "picker"] as const,
   companyCheckHistory: (actorId: string, companyId: string) =>
     [...companyResource(actorId, companyId, resourceIds.companyCheck), "history"] as const,
+  orderCheckShares: (actorId: string, companyId: string, entryId: string) =>
+    [...companyResource(actorId, companyId, resourceIds.companyCheck), "shares", entryId] as const,
   masterWorkspace: (actorId: string) =>
     [...queryKeys.actor(actorId), "master", resourceIds.companyWorkspace] as const,
   payrollRun: (actorId: string, companyId: string, month: string) =>

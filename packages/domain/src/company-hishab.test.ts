@@ -6,6 +6,8 @@ import {
   investShare,
   partnerShares,
   previousDueOpenTotal,
+  previousDueOpeningAt,
+  previousDuePayable,
   profitPerLakh,
   splitEqually,
 } from "./company-hishab";
@@ -179,5 +181,31 @@ describe("partnerShares (D143, per-company split)", () => {
     });
     expect(result.distributableProfit).toBe("-7260.24");
     expect(result.partners[0]?.amount).toBe("-7260.24");
+  });
+});
+
+describe("previousDuePayable (D167)", () => {
+  it("is the month's net profit less what the month already paid", () => {
+    expect(previousDuePayable("10000", "0")).toBe("10000.00");
+    expect(previousDuePayable("10000", "2500.50")).toBe("7499.50");
+    expect(previousDuePayable("10000", "12000")).toBe("0.00");
+  });
+
+  it("is nothing when the month made no profit", () => {
+    expect(previousDuePayable("0", "0")).toBe("0.00");
+    expect(previousDuePayable("-500", "0")).toBe("0.00");
+  });
+});
+
+describe("previousDueOpeningAt (D167)", () => {
+  const payments = [
+    { month: "2026-03", amount: "500" },
+    { month: "2026-05", amount: "300" },
+  ];
+  it("adds back payments made in the month or later", () => {
+    expect(previousDueOpeningAt(["1200", "0"], payments, "2026-01")).toBe("2000.00");
+    expect(previousDueOpeningAt(["1200", "0"], payments, "2026-04")).toBe("1500.00");
+    expect(previousDueOpeningAt(["1200", "0"], payments, "2026-05")).toBe("1500.00");
+    expect(previousDueOpeningAt(["1200", "0"], payments, "2026-06")).toBe("1200.00");
   });
 });

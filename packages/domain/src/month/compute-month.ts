@@ -445,6 +445,12 @@ export function computeMonth(input: MonthInput): MonthOutput {
   let damageClaims = ZERO;
   let damageDeposited = ZERO;
   let companyInvestments = ZERO;
+  // D166: what is still owed on company cheques (cheque-paid order bills − cheque repayments).
+  // It never moves companyPayable; the statement shows it beside it.
+  const companyCheckDueOpening = dec(input.opening.companyCheckDue);
+  let companyCheckDue = companyCheckDueOpening;
+  let companyCheckOrders = ZERO;
+  let companyCheckPayments = ZERO;
   // D63: the damage and incentive parts of the money deposited with the company.
   let damageFund = dec(input.opening.companyDamageBalance);
   let incentiveFund = dec(input.opening.companyIncentiveBalance);
@@ -924,7 +930,31 @@ export function computeMonth(input: MonthInput): MonthOutput {
         state.dueValue = dueValueWalk;
         companyOrders = companyOrders.add(o.bill);
         // D129: cheque-funded orders still raise undelivered goods, but never companyPayable.
-        if (o.paidByCheck) continue;
+        // D166: they raise the cheque due instead and still show on the statement.
+        if (o.paidByCheck) {
+          companyCheckDue = companyCheckDue.add(o.bill);
+          companyCheckOrders = companyCheckOrders.add(o.bill);
+          companyEntries.push({
+            date: day.date,
+            kind: "order",
+            amount: str(o.bill),
+            ...(o.ref === undefined ? {} : { ref: o.ref }),
+            productId: id,
+            quantity: str(o.pieces),
+            ...(o.cartonRate === null
+              ? {}
+              : { freeQuantity: str(o.freePieces), cartonRate: str(o.cartonRate) }),
+            fromDamage: "0",
+            fromIncentive: "0",
+            fromDeposit: "0",
+            fromCheck: str(o.bill),
+            ...(o.group === undefined ? {} : { group: o.group }),
+            balance: str(companyPayable),
+            ...funds(),
+            undelivered: str(totalDueValue()),
+          });
+          continue;
+        }
         companyPayable = companyPayable.add(o.bill);
         const { fromDamage, fromIncentive, fromDeposit } = fundOrder(o.bill, o.fundFrom, {
           damage: damageFund.add(pendingDamage),
@@ -1259,6 +1289,21 @@ export function computeMonth(input: MonthInput): MonthOutput {
         });
       }
 
+      // D166: a cheque repayment lowers the cheque due (never companyPayable): a statement line.
+      if (entry.kind === "companyCheckPayment") {
+        companyCheckDue = companyCheckDue.sub(amount);
+        companyCheckPayments = companyCheckPayments.add(amount);
+        companyEntries.push({
+          date: day.date,
+          kind: "checkPayment",
+          amount: str(amount),
+          ...(entry.ref === undefined ? {} : { ref: entry.ref }),
+          balance: str(companyPayable),
+          ...funds(),
+          undelivered: str(totalDueValue()),
+        });
+      }
+
       if (entry.kind === "staffCostPaid" && entry.staffId) {
         costPaid.set(entry.staffId, (costPaid.get(entry.staffId) ?? ZERO).add(amount));
       }
@@ -1481,6 +1526,7 @@ export function computeMonth(input: MonthInput): MonthOutput {
     shopDue: Object.fromEntries([...shopDue].map(([k, v]) => [k, str(v)])),
     staff: Object.fromEntries([...staff].map(([k, b]) => [k, balanceStrings(b)])),
     companyPayable: str(companyPayable),
+    companyCheckDue: str(companyCheckDue),
     companyDamageBalance: str(damageFund),
     companyIncentiveBalance: str(incentiveFund),
     cashAccounts: Object.fromEntries([...cashBalance].map(([k, v]) => [k, str(v)])),
@@ -1530,6 +1576,10 @@ export function computeMonth(input: MonthInput): MonthOutput {
         incentiveBalance: str(incentiveFund),
         undeliveredOpening: str(undeliveredOpening),
         undeliveredClosing: str(totalDueValue()),
+        checkDueOpening: str(companyCheckDueOpening),
+        checkOrders: str(companyCheckOrders),
+        checkPayments: str(companyCheckPayments),
+        checkDueClosing: str(companyCheckDue),
       },
       profit: {
         gross: str(gross),

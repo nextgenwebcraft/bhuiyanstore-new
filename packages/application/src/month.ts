@@ -688,6 +688,9 @@ function buildTables(
             col("incentiveBalance", "money"),
             col("investments", "money"),
             col("totalCash", "money"),
+            // D166: still owed on company cheques, and everything owed (cash + cheque).
+            col("checkDue", "money"),
+            col("totalOwed", "money"),
           ],
           [
             {
@@ -704,6 +707,8 @@ function buildTables(
                 investments: c.investments,
                 // D63: the company's total cash and bank balance (Î£ its cash book).
                 totalCash: sumAmounts(["0", ...m.cashBook.map((a) => a.closing)]),
+                checkDue: c.checkDueClosing,
+                totalOwed: toDecimal(c.closing).add(toDecimal(c.checkDueClosing)).toString(),
               },
             },
           ],
@@ -720,8 +725,11 @@ function buildTables(
             col("orderCash", "money"),
             col("orderIncentive", "money"),
             col("orderDamage", "money"),
+            col("orderCheck", "money"),
             col("undelivered", "money"),
             col("companyBalance", "money"),
+            col("checkDue", "money"),
+            col("totalOwed", "money"),
             product,
           ],
           [
@@ -734,23 +742,33 @@ function buildTables(
                 orderCash: null,
                 orderIncentive: null,
                 orderDamage: null,
+                orderCheck: null,
                 undelivered: c.undeliveredOpening,
                 companyBalance: balanceOf(c.opening),
+                checkDue: c.checkDueOpening,
+                totalOwed: toDecimal(c.opening).add(toDecimal(c.checkDueOpening)).toString(),
                 product: null,
               },
             },
-            ...companyStatement(output.companyEntries).map((e) => ({
+            ...companyStatement(output.companyEntries, c.checkDueOpening).map((e) => ({
               cells: {
                 date: e.date,
                 stmtCredit: shown(e.credit),
                 stmtDebit: shown(e.debit),
                 // D164: a claim not yet received is a memo row with its own label.
-                line: `report.line.company.${e.kind}${e.pending ? "Pending" : ""}`,
+                // D166: an order paid by cheque has its own label.
+                line:
+                  e.kind === "order" && !toDecimal(e.check).isZero()
+                    ? "report.line.company.orderCheck"
+                    : `report.line.company.${e.kind}${e.pending ? "Pending" : ""}`,
                 orderCash: shown(e.cash),
                 orderIncentive: shown(e.incentive),
                 orderDamage: shown(e.damage),
+                orderCheck: shown(e.check),
                 undelivered: e.undelivered,
                 companyBalance: balanceOf(e.balance),
+                checkDue: e.checkDue,
+                totalOwed: e.totalOwed,
                 product: productsOf(e.productIds),
               },
             })),

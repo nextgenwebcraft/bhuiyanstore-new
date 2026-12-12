@@ -48,6 +48,7 @@ import type {
   InvestmentsRequest,
   PreviousDueCreateRequest,
   PreviousDueList,
+  PreviousDueMonth,
   PreviousDueRecord,
   PreviousDueReduceRequest,
   PreviousDueUpdateRequest,
@@ -57,6 +58,8 @@ import type {
   CompanyCheckPaymentRecord,
   CompanyCheckPaymentRequest,
   CompanyCheckPickerList,
+  OrderCheckShares,
+  OrderCheckSharesRequest,
   ShareholderCreateRequest,
   ShareholderList,
   ShareholderRecord,
@@ -486,6 +489,14 @@ export interface DistributionService {
     companyId: string,
     input: PreviousDueReduceRequest,
   ): Promise<PreviousDueRecord>;
+  /** D167: the month a পরিশোধ is taken from (net profit, paid, payable). */
+  getPreviousDueMonth(
+    companyId: string,
+    month: string,
+    options?: RequestOptions,
+  ): Promise<PreviousDueMonth>;
+  /** D167: cancel a পরিশোধ. */
+  cancelPreviousDueReduction(companyId: string, reductionId: string): Promise<PreviousDueRecord>;
   /** D129: company cheques — due list, picker, bulk create, repay, history. */
   listCompanyCheckDues(companyId: string, options?: RequestOptions): Promise<CompanyCheckList>;
   listCompanyCheckPicker(
@@ -504,6 +515,18 @@ export interface DistributionService {
     companyId: string,
     options?: RequestOptions,
   ): Promise<CompanyCheckHistoryList>;
+  /** D165: the cheques a cheque-paid order is split over (Super Admin). */
+  getOrderCheckShares(
+    companyId: string,
+    entryId: string,
+    options?: RequestOptions,
+  ): Promise<OrderCheckShares>;
+  /** D165: চেক যোগ করুন — re-split a cheque order's bill over cheques. */
+  setOrderCheckShares(
+    companyId: string,
+    entryId: string,
+    input: OrderCheckSharesRequest,
+  ): Promise<OrderCheckShares>;
   /** Requires `report.view` (profit also `report.profit_view`, staff balances `finance.view`). */
   getReport(
     companyId: string,

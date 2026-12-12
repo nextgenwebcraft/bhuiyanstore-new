@@ -263,26 +263,30 @@ input[type="radio"] {
     font-size: 9pt;
     line-height: 1.3;
   }
+  /* D166: cheque, cheque due and মোট দেনা columns share the page with the rest. */
   .statement-col-date {
-    width: 12%;
+    width: 8%;
   }
   .statement-col-stmtCredit,
   .statement-col-stmtDebit,
-  .statement-col-orderIncentive {
-    width: 10%;
-  }
-  .statement-col-orderCash {
-    width: 9%;
+  .statement-col-orderCash,
+  .statement-col-orderIncentive,
+  .statement-col-orderCheck {
+    width: 7%;
   }
   .statement-col-orderDamage {
-    width: 8%;
+    width: 6%;
   }
   .statement-col-line {
-    width: 13%;
+    width: 10%;
   }
   .statement-col-undelivered,
-  .statement-col-companyBalance {
-    width: 14%;
+  .statement-col-companyBalance,
+  .statement-col-checkDue {
+    width: 8%;
+  }
+  .statement-col-totalOwed {
+    width: 9%;
   }
   .statement-sheet th,
   .statement-sheet td {

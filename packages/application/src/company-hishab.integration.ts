@@ -3,10 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCompany } from "./companies";
 import {
   applyPreviousDueReduction,
+  cancelPreviousDueReduction,
   cancelPartnerPayout,
   createPreviousDue,
   createShareholder,
   deletePreviousDue,
+  getPreviousDueMonth,
   getCompanyHishabYear,
   getMasterHishabYear,
   getPartnerPayoutHistory,
@@ -246,17 +248,62 @@ describe("company hishab (shareholder invest, replacing D76/D77 units)", () => {
     // Until a reduction is applied, months keep full totalProfit as distributable.
     expect(yearOpen.months.every((month) => month.previousDueTotal === "0.00")).toBe(true);
 
-    await applyPreviousDueReduction(
-      admin,
-      masterId,
-      { previousDueId: created.id, month: "2026-03", amount: "500.00" },
-      "previous-due-reduce-mar",
+    // D167: a পরিশোধ comes out of the month's net profit; this fixture's months made none.
+    expect(await getPreviousDueMonth(admin, masterId, "2026-03")).toEqual({
+      month: "2026-03",
+      totalProfit: "0.00",
+      paid: "0.00",
+      payable: "0.00",
+      partnersPaid: false,
+    });
+    await expect(
+      applyPreviousDueReduction(
+        admin,
+        masterId,
+        { previousDueId: created.id, month: "2026-03", amount: "500.00" },
+        "previous-due-reduce-mar",
+      ),
+    ).rejects.toSatisfy((error) =>
+      fieldError(error, "amount", "validation.previousDue.exceedsProfit"),
     );
+
+    // A পরিশোধ made earlier (written as the use case writes it): the due drops, the month shows it.
+    const payment = await db.previousDueReduction.create({
+      data: {
+        tenantId: admin.actor.tenantId,
+        previousDueId: created.id,
+        month: "2026-03",
+        amount: "500.00",
+        createdById: admin.actor.userId,
+      },
+    });
+    await db.previousDue.update({ where: { id: created.id }, data: { amount: "1000.00" } });
     const afterReduce = await listPreviousDues(admin, masterId);
     expect(afterReduce.openTotal).toBe("1000.00");
+    expect(afterReduce.items.find((row) => row.id === created.id)).toMatchObject({
+      amount: "1000.00",
+      paid: "500.00",
+      total: "1500.00",
+    });
+    expect(afterReduce.payments).toMatchObject([
+      { id: payment.id, reason: "Old loan", month: "2026-03", amount: "500.00", locked: false },
+    ]);
     const yearReduced = await getMasterHishabYear(admin, masterId, "2026");
     expect(yearReduced.openPreviousDueTotal).toBe("1000.00");
     expect(yearReduced.months[2]?.previousDueTotal).toBe("500.00");
+    // ডিস্ট্রিবিউটর ওপেনিং খরচ: open at the month's start (March's payment counts from April on).
+    expect(yearReduced.months[2]?.previousDueOpening).toBe("1500.00");
+    expect(yearReduced.months[3]?.previousDueOpening).toBe("1000.00");
+    await expect(deletePreviousDue(admin, masterId, created.id)).rejects.toSatisfy((error) =>
+      fieldError(error, "previousDueId", "validation.previousDue.hasPayments"),
+    );
+
+    // Cancelling puts the amount back on the due and off the month.
+    const restored = await cancelPreviousDueReduction(admin, masterId, payment.id);
+    expect(restored).toMatchObject({ amount: "1500.00", paid: "0.00", total: "1500.00" });
+    const afterCancel = await getMasterHishabYear(admin, masterId, "2026");
+    expect(afterCancel.months[2]?.previousDueTotal).toBe("0.00");
+    expect(afterCancel.months[3]?.previousDueOpening).toBe("1500.00");
 
     await updatePreviousDue(
       admin,

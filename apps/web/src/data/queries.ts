@@ -43,6 +43,7 @@ import type {
   StaffUpsertRequest,
   ShopUpsertRequest,
   StockEntryPostRequest,
+  OrderCheckSharesRequest,
   OrderPaymentCorrectRequest,
   BatchRateChangeRequest,
   UserCreateRequest,
@@ -877,6 +878,24 @@ export function useDeletePreviousDue(companyId: string) {
   );
 }
 
+export function usePreviousDueMonth(companyId: string, month: string) {
+  const service = useService();
+  const actorId = useActorId();
+  return useQuery({
+    queryKey: queryKeys.previousDueMonth(actorId, companyId, month),
+    queryFn: ({ signal }) => service.getPreviousDueMonth(companyId, month, { signal }),
+    enabled: month !== "",
+  });
+}
+
+export function useCancelPreviousDueReduction(companyId: string) {
+  const service = useService();
+  return useMasterMutation(
+    [resourceIds.previousDue, resourceIds.shareMonth],
+    (reductionId: string) => service.cancelPreviousDueReduction(companyId, reductionId),
+  );
+}
+
 export function useApplyPreviousDueReduction(companyId: string) {
   const service = useService();
   return useMasterMutation(
@@ -927,6 +946,28 @@ export function useCompanyCheckHistory(companyId: string) {
     queryKey: queryKeys.companyCheckHistory(actorId, companyId),
     queryFn: ({ signal }) => service.listCompanyCheckHistory(companyId, { signal }),
   });
+}
+
+/** D165: the cheques of one cheque-paid order (loaded when the চেক যোগ করুন dialog opens). */
+export function useOrderCheckShares(companyId: string, entryId: string, enabled = true) {
+  const service = useService();
+  const actorId = useActorId();
+  return useQuery({
+    queryKey: queryKeys.orderCheckShares(actorId, companyId, entryId),
+    queryFn: ({ signal }) => service.getOrderCheckShares(companyId, entryId, { signal }),
+    staleTime: 0,
+    enabled: enabled && entryId !== "",
+  });
+}
+
+export function useSetOrderCheckShares(companyId: string) {
+  const service = useService();
+  return usePostingMutation(
+    companyId,
+    "stock",
+    (input: { entryId: string; body: OrderCheckSharesRequest }) =>
+      service.setOrderCheckShares(companyId, input.entryId, input.body),
+  );
 }
 
 export function useReport(companyId: string, report: ReportId, range: ReportRange, enabled = true) {

@@ -1,14 +1,26 @@
 "use client";
 
 import type { CompanyCheckHistoryLine } from "@bsd/contracts";
-import { formatMoney, formatShortDate, t } from "@bsd/i18n";
+import { formatMoney, formatShortDate, t, type TranslationKey } from "@bsd/i18n";
 import { tableClass, tdClass, tdNum, thClass, thNum, theadClass } from "@/components/data-table";
 import { TableScroller } from "@/components/table-scroller";
 
 /**
- * D145: a cheque's dated records (order bills and repayments), oldest first, with the due left
+ * D145: a cheque's dated records (order bills, repayments and D165 moves), oldest first, with the due left
  * after each one. Shared by the active cheque page and History.
  */
+/** Lowers the due: a repayment, or (D165) a share moved to another cheque. */
+function lowers(kind: CompanyCheckHistoryLine["kind"]): boolean {
+  return kind === "payment" || kind === "shiftOut";
+}
+
+const LINE_LABEL = {
+  charge: "companyCheck.line.charge",
+  payment: "companyCheck.line.payment",
+  shiftIn: "companyCheck.line.shiftIn",
+  shiftOut: "companyCheck.line.shiftOut",
+} as const satisfies Record<CompanyCheckHistoryLine["kind"], TranslationKey>;
+
 export function CompanyCheckLines({
   lines,
   className = "",
@@ -41,15 +53,11 @@ export function CompanyCheckLines({
               <td className={`${tdClass} whitespace-nowrap`}>{formatShortDate(line.date)}</td>
               <td className={tdClass}>
                 <span className={line.kind === "payment" ? "text-success" : ""}>
-                  {t(
-                    line.kind === "charge"
-                      ? "companyCheck.line.charge"
-                      : "companyCheck.line.payment",
-                  )}
+                  {t(LINE_LABEL[line.kind])}
                 </span>
               </td>
               <td className={`${tdNum} ${line.kind === "payment" ? "text-success" : ""}`}>
-                {line.kind === "payment" ? "− " : ""}
+                {lowers(line.kind) ? "− " : ""}
                 {formatMoney(line.amount)}
               </td>
               <td className={`${tdNum} font-medium`}>{formatMoney(line.balance)}</td>

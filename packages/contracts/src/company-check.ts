@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   amountSchema,
+  amountStringSchema,
   businessDateSchema,
   decimalStringSchema,
   idSchema,
@@ -12,7 +13,8 @@ import {
  * or a cash repayment. Lines are oldest first; `balance` is the cheque due after this line.
  */
 export const companyCheckHistoryLineSchema = z.object({
-  kind: z.enum(["charge", "payment"]),
+  /** D165: `shiftIn` / `shiftOut` = part of an order's bill moved onto / off this cheque. */
+  kind: z.enum(["charge", "payment", "shiftIn", "shiftOut"]),
   id: idSchema,
   date: businessDateSchema,
   amount: decimalStringSchema,
@@ -120,6 +122,47 @@ export const companyCheckHistoryListSchema = z.object({
   items: z.array(companyCheckHistoryItemSchema),
 });
 export type CompanyCheckHistoryList = z.infer<typeof companyCheckHistoryListSchema>;
+
+/**
+ * D165: one cheque's share of a cheque-paid order (History → অর্ডার → চেক যোগ করুন). `paid` is
+ * everything repaid on that cheque (a share may not drop below what the cheque can still carry).
+ */
+export const orderCheckShareSchema = z.object({
+  companyCheckId: idSchema,
+  bankName: z.string(),
+  checkNumber: z.string(),
+  label: z.string(),
+  amount: decimalStringSchema,
+  /** The cheque's whole due now (all its orders), for the dialog. */
+  due: decimalStringSchema,
+});
+export type OrderCheckShare = z.infer<typeof orderCheckShareSchema>;
+
+/** D165: the cheques one cheque-paid order is split over (one order group). */
+export const orderCheckSharesSchema = z.object({
+  /** Seed line of the order group (pass it back when saving). */
+  entryId: idSchema,
+  orderDate: businessDateSchema,
+  /** The order's whole bill; the shares always add up to it. */
+  total: decimalStringSchema,
+  shares: z.array(orderCheckShareSchema),
+});
+export type OrderCheckShares = z.infer<typeof orderCheckSharesSchema>;
+
+/** D165: the wanted split; a cheque left out gives up its whole share. */
+export const orderCheckSharesRequestSchema = z.object({
+  date: businessDateSchema,
+  shares: z
+    .array(
+      z.object({
+        companyCheckId: idSchema,
+        amount: amountStringSchema("validation.companyCheck.shareAmount"),
+      }),
+    )
+    .min(1, { message: "validation.companyCheck.required" })
+    .max(20),
+});
+export type OrderCheckSharesRequest = z.input<typeof orderCheckSharesRequestSchema>;
 
 /** Kept for request typing symmetry with other money posts. */
 export const companyCheckAmountSchema = amountSchema;

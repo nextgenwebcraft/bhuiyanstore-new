@@ -88,8 +88,10 @@ import {
 } from "./batches";
 import {
   assertCheckUsable,
+  assertChecksCovered,
   createCheckChargesForEntries,
   reverseCheckChargeForEntry,
+  reverseOrderShifts,
 } from "./company-check";
 
 /**
@@ -806,8 +808,12 @@ export async function correctOrderPayment(
         request.paymentMethod === "check" ? (request.companyCheckId ?? null) : null;
       if (nextCheckId) await assertCheckUsable(tx, companyId, nextCheckId);
 
+      // D165: undo any split over several cheques, then the charges; the touched cheques are
+      // checked once the new payment is in place.
+      const touched = new Set<string>();
+      await reverseOrderShifts(tx, companyId, seed.orderGroup ?? seed.id, touched);
       for (const row of rows) {
-        await reverseCheckChargeForEntry(tx, row.id);
+        await reverseCheckChargeForEntry(tx, row.id, touched);
       }
 
       await tx.stockEntry.updateMany({
@@ -831,6 +837,7 @@ export async function correctOrderPayment(
           entries: refreshed,
         });
       }
+      await assertChecksCovered(tx, touched);
 
       await recordAudit(tx, ctx, {
         companyId,
