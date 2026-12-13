@@ -34,7 +34,6 @@ import { NavGate } from "@/features/shell/nav-gate";
 import { useCurrentWorkspace } from "@/features/shell/workspace-context";
 import { useAsyncAction } from "@/lib/async-action";
 import { useToday } from "@/lib/today";
-import { PreviousDueApplyForm } from "./previous-due-apply";
 
 type Partner = PartnerPayoutMonth["partners"][number];
 
@@ -194,8 +193,6 @@ function MonthView({
           }
         />
       ) : null}
-
-      {payable ? <PreviousDueApplyForm companyId={companyId} month={view.month} /> : null}
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-3">

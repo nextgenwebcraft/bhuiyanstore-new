@@ -101,6 +101,36 @@ export function distributableProfit(
 }
 
 /**
+ * D167: the most that may still be paid off a Previous Due against one month: the month's net
+ * profit (every company's totalProfit) less what that month already paid. Nothing when the month
+ * made no profit.
+ */
+export function previousDuePayable(totalProfit: DecimalInput, paidThisMonth: DecimalInput): string {
+  const profit = toDecimal(totalProfit);
+  if (profit.lte(0)) return "0.00";
+  const rest = profit.sub(toDecimal(paidThisMonth));
+  return roundSettlement(rest.gt(0) ? rest : toDecimal("0"));
+}
+
+/**
+ * D167: ডিস্ট্রিবিউটর ওপেনিং খরচ at the start of `month` — every Previous Due still open then: what
+ * is open now plus every payment made in `month` or later. (Dues carry no date of their own: they
+ * are the distributor's opening cost, open from the start.)
+ */
+export function previousDueOpeningAt(
+  remaining: readonly DecimalInput[],
+  payments: readonly { month: string; amount: DecimalInput }[],
+  month: string,
+): string {
+  let total = toDecimal("0");
+  for (const amount of remaining) total = total.add(toDecimal(amount));
+  for (const payment of payments) {
+    if (payment.month >= month) total = total.add(toDecimal(payment.amount));
+  }
+  return roundSettlement(total);
+}
+
+/**
  * Splits an amount equally across `count` parts, in paisa (D143). Leftover paisa go one each to
  * the first parts, so the parts always add back to the amount exactly. Used by the শেয়ারহোল্ডার
  * screen's "same amount in every company" field.

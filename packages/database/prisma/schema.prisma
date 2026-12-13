@@ -87,6 +87,7 @@ model Company {
   companyChecks          CompanyCheck[]
   companyCheckCharges    CompanyCheckCharge[]
   companyCheckPayments   CompanyCheckPayment[]
+  companyCheckShifts     CompanyCheckShift[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -896,6 +897,7 @@ model CompanyCheck {
   stockEntries StockEntry[]
   charges      CompanyCheckCharge[]
   payments     CompanyCheckPayment[]
+  shifts       CompanyCheckShift[]
 
   @@unique([companyId, bankName, checkNumber])
   @@index([companyId])
@@ -943,6 +945,31 @@ model CompanyCheckPayment {
   @@index([companyCheckId])
   @@index([companyId, date])
   @@map("company_check_payment")
+}
+
+/// D165: part of a cheque order's bill moved between cheques (History → অর্ডার → চেক যোগ করুন).
+/// One change writes one row per cheque whose share moved: + on the cheque that takes it, − on the
+/// cheque it leaves; the rows of one change share `shiftGroup` and add up to zero. A cheque's due is
+/// charges + shifts − payments. `orderGroup` is the order's group (or its seed line id when none).
+model CompanyCheckShift {
+  id             String       @id @default(cuid())
+  tenantId       String       @map("tenant_id")
+  companyId      String       @map("company_id")
+  companyCheckId String       @map("company_check_id")
+  orderGroup     String       @map("order_group")
+  shiftGroup     String       @map("shift_group")
+  amount         Decimal      @db.Decimal(20, 2)
+  date           DateTime     @db.Date
+  status         String       @default("posted")
+  createdById    String       @map("created_by_id")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  reversedAt     DateTime?    @map("reversed_at")
+  company        Company      @relation(fields: [companyId], references: [id])
+  companyCheck   CompanyCheck @relation(fields: [companyCheckId], references: [id])
+
+  @@index([companyCheckId])
+  @@index([companyId, orderGroup])
+  @@map("company_check_shift")
 }
 
 // ---------------------------------------------------------------- staff, payroll, damage (PLAN §9 Phase G)

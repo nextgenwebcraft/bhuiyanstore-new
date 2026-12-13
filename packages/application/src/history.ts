@@ -16,21 +16,20 @@ import {
 } from "@bsd/contracts";
 import type { Prisma } from "@bsd/database";
 import {
-  checkDueRemaining,
   roundSettlement,
   stockEntryAmount,
   stockEntryCartonParts,
   sumAmounts,
   sumCartons,
   sumQuantities,
-  toDecimal,
 } from "@bsd/domain";
 import { requirePermission } from "./access";
 import type { AppContext } from "./context";
 import { fromDbDate, toDbDate } from "./dates";
 import { invalid, parseInput } from "./errors";
+import { checkDuesById, shiftedChecksByGroup } from "./company-check";
 import { allocationOf } from "./ledger";
-import { plain, type DecimalLike } from "./numeric";
+import { plain } from "./numeric";
 import { packOn } from "./products";
 
 function pageQuery(input: unknown): HistoryPageQuery & { skip: number } {
@@ -257,31 +256,23 @@ export async function listHistoryStockDateSummaries(
     byDate.set(date, bucket);
   }
 
+  // D165: a cheque order may be split over several cheques; the card's due covers all of them.
+  const chequeGroups = [...byDate.values()].flatMap((bucket) =>
+    [...bucket.groups.entries()].filter(([, g]) => g.companyCheckId).map(([key]) => key),
+  );
+  const shifted = await shiftedChecksByGroup(ctx.db, companyId, chequeGroups);
   const checkIds = new Set<string>();
   for (const bucket of byDate.values()) {
-    for (const g of bucket.groups.values()) {
-      if (g.companyCheckId) checkIds.add(g.companyCheckId);
+    for (const [key, g] of bucket.groups) {
+      if (!g.companyCheckId) continue;
+      checkIds.add(g.companyCheckId);
+      for (const id of shifted.get(key) ?? []) checkIds.add(id);
     }
   }
-  const checkDueById = new Map<string, string>();
-  if (checkIds.size > 0) {
-    const checks = await ctx.db.companyCheck.findMany({
-      where: { companyId, id: { in: [...checkIds] } },
-      include: {
-        charges: { select: { amount: true, status: true } },
-        payments: { select: { amount: true, status: true } },
-      },
-    });
-    for (const check of checks) {
-      const chargeAmounts = check.charges
-        .filter((c) => c.status === "posted")
-        .map((c) => plain(c.amount as DecimalLike));
-      const paymentAmounts = check.payments
-        .filter((p) => p.status === "posted")
-        .map((p) => plain(p.amount as DecimalLike));
-      checkDueById.set(check.id, roundSettlement(checkDueRemaining(chargeAmounts, paymentAmounts)));
-    }
-  }
+  const checkDueById =
+    checkIds.size > 0
+      ? await checkDuesById(ctx.db, companyId, [...checkIds])
+      : new Map<string, string>();
 
   const items = [...byDate.entries()]
     .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
@@ -297,6 +288,7 @@ export async function listHistoryStockDateSummaries(
       if (group !== "orders" || bucket.groups.size === 0) return base;
 
       const groups = [...bucket.groups.values()];
+      const groupKeys = [...bucket.groups.keys()];
       const methods = new Set(groups.map((g) => (g.companyCheckId ? "check" : "cash")));
       const paymentMethod =
         methods.size > 1
@@ -305,7 +297,13 @@ export async function listHistoryStockDateSummaries(
             ? ("check" as const)
             : ("cash" as const);
       const checkIdsOnDay = [
-        ...new Set(groups.map((g) => g.companyCheckId).filter((id): id is string => Boolean(id))),
+        ...new Set(
+          groups.flatMap((g, index) =>
+            g.companyCheckId
+              ? [g.companyCheckId, ...(shifted.get(groupKeys[index] ?? "") ?? [])]
+              : [],
+          ),
+        ),
       ];
       const checkDues = checkIdsOnDay.map((id) => checkDueById.get(id) ?? "0.00");
       const checkDue =
@@ -313,12 +311,15 @@ export async function listHistoryStockDateSummaries(
           ? roundSettlement(sumAmounts(checkDues.length ? checkDues : ["0.00"]))
           : undefined;
       const companyCheckId = checkIdsOnDay.length === 1 ? (checkIdsOnDay[0] ?? null) : null;
+      // D165: seed line of each cheque-paid order group (for চেক যোগ করুন).
+      const checkEntryIds = groups.filter((g) => g.companyCheckId).map((g) => g.entryId);
 
       return {
         ...base,
         paymentMethod,
         ...(checkDue !== undefined ? { checkDue } : {}),
         paymentEntryIds: groups.map((g) => g.entryId),
+        checkEntryIds,
         companyCheckId,
       };
     });

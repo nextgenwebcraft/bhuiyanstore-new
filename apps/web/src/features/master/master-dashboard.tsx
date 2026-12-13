@@ -121,9 +121,6 @@ function YearGrid({ view }: { view: MasterHishabYear }) {
               {t("share.total")}
             </th>
             <th scope="col" className={thNum}>
-              {t("previousDue.applied")}
-            </th>
-            <th scope="col" className={thNum}>
               {t("previousDue.distributable")}
             </th>
             <th scope="col" className={thNum}>
@@ -137,6 +134,13 @@ function YearGrid({ view }: { view: MasterHishabYear }) {
             </th>
             <th scope="col" className={thNum}>
               {t("share.profitPerLakh")}
+            </th>
+            {/* D167: the Previous Due open at the month's start, and what the month paid off. */}
+            <th scope="col" className={thNum} title={t("previousDue.openingHint")}>
+              {t("previousDue.opening")}
+            </th>
+            <th scope="col" className={thNum}>
+              {t("previousDue.applied")}
             </th>
           </tr>
         </thead>
@@ -155,9 +159,6 @@ function YearGrid({ view }: { view: MasterHishabYear }) {
                 <Money value={month.totalProfit} />
               </td>
               <td className={tdNum}>
-                <Money value={month.previousDueTotal} />
-              </td>
-              <td className={tdNum}>
                 <Money value={month.distributableProfit} />
               </td>
               <td className={tdNum}>
@@ -171,6 +172,12 @@ function YearGrid({ view }: { view: MasterHishabYear }) {
               </td>
               <td className={tdNum}>
                 <Money value={month.profitPerLakh} />
+              </td>
+              <td className={tdNum}>
+                <Money value={month.previousDueOpening} />
+              </td>
+              <td className={tdNum}>
+                <Money value={month.previousDueTotal} />
               </td>
             </tr>
           ))}

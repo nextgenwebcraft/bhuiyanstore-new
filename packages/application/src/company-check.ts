@@ -6,6 +6,8 @@ import {
   companyCheckPaymentSchema,
   companyCheckPickerListSchema,
   companyCheckSchema,
+  orderCheckSharesRequestSchema,
+  orderCheckSharesSchema,
   type CompanyCheckBulkCreateRequest,
   type CompanyCheckHistoryList,
   type CompanyCheckList,
@@ -13,11 +15,14 @@ import {
   type CompanyCheckPaymentRequest,
   type CompanyCheckPickerList,
   type CompanyCheckRecord,
+  type OrderCheckShares,
 } from "@bsd/contracts";
+import { randomUUID } from "node:crypto";
 import {
   checkDueRemaining,
   checkIsCompleted,
   checkLedger,
+  checkShifts,
   roundSettlement,
   stockEntryAmount,
   sumAmounts,
@@ -28,11 +33,22 @@ import { recordAudit } from "./audit";
 import type { AppContext, Tx } from "./context";
 import { fromDbDate, toDbDate } from "./dates";
 import { plain, type DecimalLike } from "./numeric";
-import { invalid, parseInput } from "./errors";
+import { AppError, invalid, parseInput } from "./errors";
 import { runIdempotent } from "./idempotency";
 
 function amountsOf(rows: { amount: DecimalLike; status: string }[]): string[] {
   return rows.filter((row) => row.status === "posted").map((row) => plain(row.amount));
+}
+
+/**
+ * D165: what a cheque carries = posted charges plus posted shifts (signed: + moved onto it,
+ * − moved off it). A cheque's due is this minus its posted payments.
+ */
+function carriedOf(row: {
+  charges: { amount: DecimalLike; status: string }[];
+  shifts: { amount: DecimalLike; status: string }[];
+}): string[] {
+  return [...amountsOf(row.charges), ...amountsOf(row.shifts)];
 }
 
 type ChargeRow = {
@@ -43,9 +59,14 @@ type ChargeRow = {
   stockEntry: { date: Date };
 };
 type PaymentRow = { id: string; amount: DecimalLike; status: string; createdAt: Date; date: Date };
+type ShiftRow = PaymentRow;
 
 /** D145: posted charges and payments, oldest first, with the running due after each. */
-function linesOf(charges: readonly ChargeRow[], payments: readonly PaymentRow[]) {
+function linesOf(
+  charges: readonly ChargeRow[],
+  payments: readonly PaymentRow[],
+  shifts: readonly ShiftRow[],
+) {
   return checkLedger([
     ...charges
       .filter((charge) => charge.status === "posted")
@@ -67,6 +88,20 @@ function linesOf(charges: readonly ChargeRow[], payments: readonly PaymentRow[])
         amount: plain(payment.amount),
         note: "payment",
       })),
+    // D165: part of an order's bill moved onto (+) or off (−) this cheque.
+    ...shifts
+      .filter((shift) => shift.status === "posted")
+      .map((shift) => {
+        const amount = toDecimal(plain(shift.amount));
+        return {
+          kind: amount.isNegative() ? ("shiftOut" as const) : ("shiftIn" as const),
+          id: shift.id,
+          date: fromDbDate(shift.date),
+          order: shift.createdAt.getTime(),
+          amount: roundSettlement(amount.abs()),
+          note: "shift",
+        };
+      }),
   ]).map((line) => ({
     kind: line.kind,
     id: line.id,
@@ -84,8 +119,9 @@ function recordOf(row: {
   createdAt: Date;
   charges: ChargeRow[];
   payments: PaymentRow[];
+  shifts: ShiftRow[];
 }): CompanyCheckRecord {
-  const charges = amountsOf(row.charges);
+  const charges = carriedOf(row);
   const payments = amountsOf(row.payments);
   return companyCheckSchema.parse({
     id: row.id,
@@ -95,13 +131,14 @@ function recordOf(row: {
     paidTotal: roundSettlement(sumAmounts(payments.length ? payments : ["0"])),
     due: checkDueRemaining(charges, payments),
     createdAt: row.createdAt.toISOString(),
-    lines: linesOf(row.charges, row.payments),
+    lines: linesOf(row.charges, row.payments, row.shifts),
   });
 }
 
 const checkInclude = {
   charges: { select: { amount: true, status: true } },
   payments: { select: { amount: true, status: true } },
+  shifts: { select: { amount: true, status: true } },
 } as const;
 
 /** D145: everything a dated cheque record needs. */
@@ -116,6 +153,9 @@ const checkLinesInclude = {
     },
   },
   payments: {
+    select: { id: true, amount: true, status: true, createdAt: true, date: true },
+  },
+  shifts: {
     select: { id: true, amount: true, status: true, createdAt: true, date: true },
   },
 } as const;
@@ -153,7 +193,7 @@ export async function listCompanyCheckPicker(
   });
   const items = rows
     .map((row) => {
-      const charges = amountsOf(row.charges);
+      const charges = carriedOf(row);
       const payments = amountsOf(row.payments);
       if (checkIsCompleted(charges, payments)) return null;
       const due = checkDueRemaining(charges, payments);
@@ -252,7 +292,7 @@ export async function postCompanyCheckPayment(
         include: checkInclude,
       });
       if (!check) throw invalid("companyCheckId", "validation.companyCheck.unknown");
-      const due = toDecimal(checkDueRemaining(amountsOf(check.charges), amountsOf(check.payments)));
+      const due = toDecimal(checkDueRemaining(carriedOf(check), amountsOf(check.payments)));
       const amount = toDecimal(request.amount);
       if (amount.lte(0)) throw invalid("amount", "validation.amountPositive");
       if (amount.gt(due)) throw invalid("amount", "validation.companyCheck.exceedsDue");
@@ -309,11 +349,11 @@ export async function listCompanyCheckHistory(
   });
   const items = rows
     .map((row) => {
-      const chargeAmounts = amountsOf(row.charges);
+      const chargeAmounts = carriedOf(row);
       const paymentAmounts = amountsOf(row.payments);
       if (!checkIsCompleted(chargeAmounts, paymentAmounts)) return null;
-      const lines = linesOf(row.charges, row.payments);
-      const lastCreated = [...row.charges, ...row.payments]
+      const lines = linesOf(row.charges, row.payments, row.shifts);
+      const lastCreated = [...row.charges, ...row.payments, ...row.shifts]
         .filter((record) => record.status === "posted")
         .reduce<Date>(
           (latest, record) => (record.createdAt > latest ? record.createdAt : latest),
@@ -381,32 +421,278 @@ export async function createCheckChargesForEntries(
   }
 }
 
-/** Reverse cheque charge when its stock entry reverses; refuse if payments would exceed charges. */
-export async function reverseCheckChargeForEntry(tx: Tx, stockEntryId: string): Promise<void> {
+/**
+ * Reverse the cheque charge of a stock entry that reverses. With `deferred` the caller checks the
+ * touched cheques afterwards ({@link assertChecksCovered}); otherwise the cheque is checked now and
+ * (D165) a line of an order split over several cheques may not reverse on its own.
+ */
+export async function reverseCheckChargeForEntry(
+  tx: Tx,
+  stockEntryId: string,
+  deferred?: Set<string>,
+): Promise<void> {
   const charge = await tx.companyCheckCharge.findFirst({
     where: { stockEntryId, status: "posted" },
   });
   if (!charge) return;
-  const check = await tx.companyCheck.findUniqueOrThrow({
-    where: { id: charge.companyCheckId },
-    include: {
-      charges: { where: { status: "posted" }, select: { id: true, amount: true } },
-      payments: { where: { status: "posted" }, select: { amount: true } },
-    },
-  });
-  const remainingCharges = check.charges
-    .filter((c) => c.id !== charge.id)
-    .map((c) => plain(c.amount));
-  const payments = check.payments.map((p) => plain(p.amount));
-  const chargedLeft = remainingCharges.reduce((sum, a) => sum.add(toDecimal(a)), toDecimal("0"));
-  const paid = payments.reduce((sum, a) => sum.add(toDecimal(a)), toDecimal("0"));
-  if (paid.gt(chargedLeft)) {
-    throw invalid("", "validation.companyCheck.reverseBlocked");
+  if (!deferred) {
+    const shares = await orderShiftTotals(tx, charge.companyId, charge.orderGroup ?? stockEntryId);
+    if ([...shares.values()].some((amount) => !amount.isZero())) {
+      throw invalid("", "validation.companyCheck.splitReverseBlocked");
+    }
   }
   await tx.companyCheckCharge.update({
     where: { id: charge.id },
     data: { status: "reversed", reversedAt: new Date() },
   });
+  if (deferred) deferred.add(charge.companyCheckId);
+  else await assertChecksCovered(tx, [charge.companyCheckId]);
+}
+
+/** Refuse when a cheque would hold more repayments than it carries (charges + shifts). */
+export async function assertChecksCovered(tx: Tx, checkIds: Iterable<string>): Promise<void> {
+  for (const id of new Set(checkIds)) {
+    const check = await tx.companyCheck.findUniqueOrThrow({ where: { id }, include: checkInclude });
+    const carried = carriedOf(check).reduce((sum, a) => sum.add(toDecimal(a)), toDecimal("0"));
+    const paid = amountsOf(check.payments).reduce(
+      (sum, a) => sum.add(toDecimal(a)),
+      toDecimal("0"),
+    );
+    if (paid.gt(carried)) throw invalid("", "validation.companyCheck.reverseBlocked");
+  }
+}
+
+/** D165: net posted shift per cheque for one order group. */
+async function orderShiftTotals(tx: Tx, companyId: string, orderGroup: string) {
+  const rows = await tx.companyCheckShift.findMany({
+    where: { companyId, orderGroup, status: "posted" },
+    select: { companyCheckId: true, amount: true },
+  });
+  const totals = new Map<string, ReturnType<typeof toDecimal>>();
+  for (const row of rows) {
+    const now = totals.get(row.companyCheckId) ?? toDecimal("0");
+    totals.set(row.companyCheckId, now.add(toDecimal(plain(row.amount))));
+  }
+  return totals;
+}
+
+/**
+ * D165: when an order's payment is changed (D130), every share moved between its cheques is
+ * undone first; the touched cheques are added to `deferred` for the caller's final check.
+ */
+export async function reverseOrderShifts(
+  tx: Tx,
+  companyId: string,
+  orderGroup: string,
+  deferred: Set<string>,
+): Promise<void> {
+  const rows = await tx.companyCheckShift.findMany({
+    where: { companyId, orderGroup, status: "posted" },
+    select: { id: true, companyCheckId: true },
+  });
+  if (rows.length === 0) return;
+  await tx.companyCheckShift.updateMany({
+    where: { id: { in: rows.map((row) => row.id) } },
+    data: { status: "reversed", reversedAt: new Date() },
+  });
+  for (const row of rows) deferred.add(row.companyCheckId);
+}
+
+/** D165: the posted cheque order group of a line, with each cheque's share of its bill. */
+async function orderSharesOf(db: Tx, companyId: string, entryId: string) {
+  const seed = await db.stockEntry.findFirst({ where: { id: entryId, companyId } });
+  if (!seed) throw invalid("", "validation.daily.notFound");
+  if (seed.kind !== "order") throw invalid("", "validation.daily.orderOnly");
+  if (seed.status !== "posted") throw invalid("", "validation.daily.alreadyReversed");
+  if (!seed.companyCheckId) throw invalid("", "validation.companyCheck.notCheckOrder");
+  const orderGroup = seed.orderGroup ?? seed.id;
+  const rows = seed.orderGroup
+    ? await db.stockEntry.findMany({
+        where: { companyId, kind: "order", status: "posted", orderGroup: seed.orderGroup },
+        select: { id: true },
+      })
+    : [{ id: seed.id }];
+  const charges = await db.companyCheckCharge.findMany({
+    where: { stockEntryId: { in: rows.map((row) => row.id) }, status: "posted" },
+    select: { companyCheckId: true, amount: true },
+  });
+  const shares = await orderShiftTotals(db, companyId, orderGroup);
+  let total = toDecimal("0");
+  for (const charge of charges) {
+    const amount = toDecimal(plain(charge.amount));
+    total = total.add(amount);
+    shares.set(
+      charge.companyCheckId,
+      (shares.get(charge.companyCheckId) ?? toDecimal("0")).add(amount),
+    );
+  }
+  return { seed, orderGroup, total, shares };
+}
+
+async function orderSharesView(
+  db: Tx,
+  companyId: string,
+  entryId: string,
+): Promise<OrderCheckShares> {
+  const { seed, total, shares } = await orderSharesOf(db, companyId, entryId);
+  const ids = [...shares.entries()].filter(([, amount]) => !amount.isZero()).map(([id]) => id);
+  const checks = await db.companyCheck.findMany({
+    where: { companyId, id: { in: ids } },
+    include: checkInclude,
+    orderBy: { createdAt: "asc" },
+  });
+  return orderCheckSharesSchema.parse({
+    entryId: seed.id,
+    orderDate: fromDbDate(seed.date),
+    total: roundSettlement(total),
+    shares: checks.map((check) => ({
+      companyCheckId: check.id,
+      bankName: check.bankName,
+      checkNumber: check.checkNumber,
+      label: `${check.bankName} · ${check.checkNumber}`,
+      amount: roundSettlement(shares.get(check.id) ?? toDecimal("0")),
+      due: checkDueRemaining(carriedOf(check), amountsOf(check.payments)),
+    })),
+  });
+}
+
+/** D165: the cheques a cheque-paid order is split over (Super Admin, History → অর্ডার). */
+export async function getOrderCheckShares(
+  ctx: AppContext,
+  companyId: string,
+  entryId: string,
+): Promise<OrderCheckShares> {
+  if (!ctx.actor.isSuperAdmin) throw new AppError("FORBIDDEN");
+  await requirePermission(ctx, companyId, "purchase.view");
+  return ctx.db.$transaction((tx) => orderSharesView(tx, companyId, entryId));
+}
+
+/**
+ * D165: চেক যোগ করুন — Super Admin re-splits a posted cheque order's bill over several cheques.
+ * The shares must add up to the same bill; a new cheque must be open (not fully repaid); no
+ * cheque may end up carrying less than has been repaid on it. Each moved share is a dated
+ * `company_check_shift` row, so both cheques show the move; company payable never changes.
+ */
+export async function setOrderCheckShares(
+  ctx: AppContext,
+  companyId: string,
+  entryId: string,
+  input: unknown,
+  requestKey?: string,
+): Promise<OrderCheckShares> {
+  if (!ctx.actor.isSuperAdmin) throw new AppError("FORBIDDEN");
+  const access = await requirePermission(ctx, companyId, "purchase.create", { write: true });
+  const request = parseInput(orderCheckSharesRequestSchema, input);
+  return runIdempotent(
+    ctx,
+    { scope: companyId, action: "companyCheck.shares", requestKey },
+    { entryId, ...request },
+    async (tx) => {
+      const { postingGuard } = await import("./daily");
+      await postingGuard(tx, companyId, request.date);
+      const { seed, orderGroup, shares } = await orderSharesOf(tx, companyId, entryId);
+      if (request.date < fromDbDate(seed.date)) {
+        throw invalid("date", "validation.companyCheck.shiftBeforeOrder");
+      }
+      const current = [...shares.entries()].map(([companyCheckId, amount]) => ({
+        companyCheckId,
+        amount: amount.toString(),
+      }));
+      const result = checkShifts(current, request.shares);
+      if (!result.ok) {
+        const key = {
+          duplicate: "validation.companyCheck.shareDuplicate",
+          negative: "validation.companyCheck.shareAmount",
+          total: "validation.companyCheck.shareTotal",
+          unchanged: "validation.companyCheck.shareUnchanged",
+        }[result.reason];
+        throw invalid("shares", key);
+      }
+      for (const shift of result.shifts) {
+        if (!shares.has(shift.companyCheckId)) {
+          await assertCheckUsable(tx, companyId, shift.companyCheckId);
+        }
+      }
+      const shiftGroup = randomUUID();
+      for (const shift of result.shifts) {
+        await tx.companyCheckShift.create({
+          data: {
+            tenantId: access.company.tenantId,
+            companyId,
+            companyCheckId: shift.companyCheckId,
+            orderGroup,
+            shiftGroup,
+            amount: shift.amount,
+            date: toDbDate(request.date),
+            createdById: ctx.actor.userId,
+          },
+        });
+      }
+      try {
+        await assertChecksCovered(
+          tx,
+          result.shifts.map((shift) => shift.companyCheckId),
+        );
+      } catch {
+        throw invalid("shares", "validation.companyCheck.shareBelowPaid");
+      }
+      await recordAudit(tx, ctx, {
+        companyId,
+        action: "companyCheck.shares",
+        resourceType: "stock_entry",
+        resourceId: seed.id,
+        before: { shares: current },
+        after: { date: request.date, shares: request.shares, shiftGroup, orderGroup },
+      });
+      return orderSharesView(tx, companyId, seed.id);
+    },
+  );
+}
+
+/** Due per cheque (charges + shifts − payments), for History date cards. */
+export async function checkDuesById(
+  db: Tx,
+  companyId: string,
+  ids: readonly string[],
+): Promise<Map<string, string>> {
+  const checks = await db.companyCheck.findMany({
+    where: { companyId, id: { in: [...ids] } },
+    include: checkInclude,
+  });
+  return new Map(
+    checks.map((check) => [
+      check.id,
+      checkDueRemaining(carriedOf(check), amountsOf(check.payments)),
+    ]),
+  );
+}
+
+/** D165: cheques an order group was moved onto, per group key (History date cards). */
+export async function shiftedChecksByGroup(
+  db: Tx,
+  companyId: string,
+  groups: readonly string[],
+): Promise<Map<string, Set<string>>> {
+  if (groups.length === 0) return new Map();
+  const rows = await db.companyCheckShift.findMany({
+    where: { companyId, orderGroup: { in: [...groups] }, status: "posted" },
+    select: { orderGroup: true, companyCheckId: true, amount: true },
+  });
+  const net = new Map<string, Map<string, ReturnType<typeof toDecimal>>>();
+  for (const row of rows) {
+    const byCheck = net.get(row.orderGroup) ?? new Map<string, ReturnType<typeof toDecimal>>();
+    byCheck.set(
+      row.companyCheckId,
+      (byCheck.get(row.companyCheckId) ?? toDecimal("0")).add(toDecimal(plain(row.amount))),
+    );
+    net.set(row.orderGroup, byCheck);
+  }
+  const out = new Map<string, Set<string>>();
+  for (const [group, byCheck] of net) {
+    const ids = [...byCheck.entries()].filter(([, a]) => a.gt(0)).map(([id]) => id);
+    if (ids.length > 0) out.set(group, new Set(ids));
+  }
+  return out;
 }
 
 /** Validate a cheque is usable for a new order (exists, not completed). */
@@ -420,7 +706,7 @@ export async function assertCheckUsable(
     include: checkInclude,
   });
   if (!check) throw invalid("companyCheckId", "validation.companyCheck.unknown");
-  if (checkIsCompleted(amountsOf(check.charges), amountsOf(check.payments))) {
+  if (checkIsCompleted(carriedOf(check), amountsOf(check.payments))) {
     throw invalid("companyCheckId", "validation.companyCheck.completed");
   }
 }

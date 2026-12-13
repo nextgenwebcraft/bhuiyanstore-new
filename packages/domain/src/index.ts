@@ -132,6 +132,8 @@ export {
   investShare,
   partnerShares,
   previousDueOpenTotal,
+  previousDueOpeningAt,
+  previousDuePayable,
   profitPerLakh,
   splitEqually,
   type CompanyFigures,
@@ -145,7 +147,10 @@ export {
   checkDueRemaining,
   checkIsCompleted,
   checkLedger,
+  checkShifts,
   type CheckLedgerEntry,
+  type CheckShare,
+  type CheckShiftResult,
 } from "./company-check";
 export {
   MONEY_KIND_EFFECTS,

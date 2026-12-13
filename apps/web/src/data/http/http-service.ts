@@ -37,11 +37,13 @@ import {
   partnerPayoutMonthSchema,
   partnerPayResultSchema,
   previousDueListSchema,
+  previousDueMonthSchema,
   previousDueSchema,
   companyCheckHistoryListSchema,
   companyCheckListSchema,
   companyCheckPaymentSchema,
   companyCheckPickerListSchema,
+  orderCheckSharesSchema,
   shareholderListSchema,
   shareholderSchema,
   monthCloseResultSchema,
@@ -750,6 +752,18 @@ export function createHttpService(onUnauthenticated: () => void): HttpDistributi
         `${company(companyId)}/previous-dues/reductions`,
         write("POST", input),
       ),
+    getPreviousDueMonth: (companyId, month, options) =>
+      request(
+        previousDueMonthSchema,
+        `${company(companyId)}/previous-dues/month?${new URLSearchParams({ month }).toString()}`,
+        options,
+      ),
+    cancelPreviousDueReduction: (companyId, reductionId) =>
+      request(
+        previousDueSchema,
+        `${company(companyId)}/previous-dues/reductions/${id(reductionId)}`,
+        remove(),
+      ),
     listCompanyCheckDues: (companyId, options) =>
       request(companyCheckListSchema, `${company(companyId)}/company-checks`, options),
     listCompanyCheckPicker: (companyId, options) =>
@@ -767,6 +781,18 @@ export function createHttpService(onUnauthenticated: () => void): HttpDistributi
         companyCheckHistoryListSchema,
         `${company(companyId)}/company-checks/history`,
         options,
+      ),
+    getOrderCheckShares: (companyId, entryId, options) =>
+      request(
+        orderCheckSharesSchema,
+        `${company(companyId)}/stock-entries/${id(entryId)}/check-shares`,
+        options,
+      ),
+    setOrderCheckShares: (companyId, entryId, input) =>
+      request(
+        orderCheckSharesSchema,
+        `${company(companyId)}/stock-entries/${id(entryId)}/check-shares`,
+        write("POST", input),
       ),
     getReport: (companyId, report, range, options) =>
       request(

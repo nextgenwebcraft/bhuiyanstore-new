@@ -36,6 +36,8 @@ export { MASTER_COMPANY_NAME, ensureMasterCompany } from "./master";
 export { closeMonthAll, getMasterMonth, getMasterSummary, reopenMonthAll } from "./master-panel";
 export {
   applyPreviousDueReduction,
+  cancelPreviousDueReduction,
+  getPreviousDueMonth,
   cancelPartnerPayout,
   createPreviousDue,
   createShareholder,
@@ -53,10 +55,12 @@ export {
 } from "./company-hishab";
 export {
   bulkCreateCompanyChecks,
+  getOrderCheckShares,
   listCompanyCheckDues,
   listCompanyCheckHistory,
   listCompanyCheckPicker,
   postCompanyCheckPayment,
+  setOrderCheckShares,
 } from "./company-check";
 export { cashAccounts, expenseCategories, staffRoles } from "./configuration";
 export type { AppContext, Tx } from "./context";

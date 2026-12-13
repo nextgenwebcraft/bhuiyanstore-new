@@ -46,6 +46,7 @@ import {
 import { OrderPaymentMethod as OrderPaymentMethodFields } from "@/features/daily/order-payment-method";
 import { NavGate } from "@/features/shell/nav-gate";
 import { DsrSrMonthHistory } from "./dsr-sr-month";
+import { OrderCheckSharesAction } from "./order-check-shares";
 import { useCurrentWorkspace } from "@/features/shell/workspace-context";
 
 type StockTab = {
@@ -465,7 +466,15 @@ function DateSummaryCards({
                 </dl>
               </button>
               {canEditPayment && item.paymentEntryIds && item.paymentEntryIds.length > 0 ? (
-                <div className="flex justify-end border-t border-border pt-2">
+                <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-2">
+                  {item.checkEntryIds && item.checkEntryIds.length > 0 ? (
+                    <OrderCheckSharesAction
+                      companyId={companyId}
+                      dateLabel={formatShortDate(item.date)}
+                      entryIds={item.checkEntryIds}
+                      onSaved={() => onPaymentSaved?.()}
+                    />
+                  ) : null}
                   <OrderPaymentEditAction
                     companyId={companyId}
                     dateLabel={formatShortDate(item.date)}
