@@ -10,7 +10,7 @@ import type {
   OrderPaymentMethod,
 } from "@bsd/contracts";
 import { historyStatusFilters, historyStockDateCardGroups } from "@bsd/contracts";
-import { toDecimal } from "@bsd/domain";
+import { monthOf, toDecimal } from "@bsd/domain";
 import { formatShortDate, t, toBengaliDigits, type TranslationKey } from "@bsd/i18n";
 import { useState, type MouseEvent } from "react";
 import { Button } from "@/components/button";
@@ -25,7 +25,7 @@ import {
   thNum,
   theadClass,
 } from "@/components/data-table";
-import { DatePicker } from "@/components/date-picker";
+import { DatePicker, MonthPicker } from "@/components/date-picker";
 import { EmptyListNote } from "@/components/empty-list-note";
 import { FormDialog } from "@/components/form-dialog";
 import { PageHeader } from "@/components/page-header";
@@ -48,6 +48,7 @@ import { NavGate } from "@/features/shell/nav-gate";
 import { DsrSrMonthHistory } from "./dsr-sr-month";
 import { OrderCheckSharesAction } from "./order-check-shares";
 import { useCurrentWorkspace } from "@/features/shell/workspace-context";
+import { useToday } from "@/lib/today";
 
 type StockTab = {
   kind: "stock";
@@ -587,7 +588,7 @@ function StockEntryTable({
   );
 }
 
-/** Orders / stock: date cards first, then drill-in table with summary (no date picker). */
+/** Orders / stock: month picker + that month's date cards, then drill-in table with summary. */
 function StockDateCardHistory({
   companyId,
   group,
@@ -596,6 +597,8 @@ function StockDateCardHistory({
   group: HistoryStockKindGroup;
 }) {
   const { permissions, loginRoleKind } = useCurrentWorkspace();
+  const currentMonth = monthOf(useToday());
+  const [month, setMonth] = useState(currentMonth);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<HistoryStatusFilter>("posted");
@@ -629,18 +632,29 @@ function StockDateCardHistory({
   }
 
   if (selectedDate === null) {
+    // Only the picked month's date cards (filtered here; `item.date` is YYYY-MM-DD).
+    const monthItems = dates.data?.items.filter((item) => monthOf(item.date) === month) ?? [];
     return (
       <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <MonthPicker
+            id={`history-${group}-month`}
+            value={month}
+            max={currentMonth}
+            label={t("month.picker")}
+            onChange={setMonth}
+          />
+        </div>
         {dates.isPending ? (
           <DateCardsSkeleton />
         ) : dates.isError ? (
           <QueryError error={dates.error} onRetry={() => void dates.refetch()} />
-        ) : dates.data.items.length === 0 ? (
+        ) : monthItems.length === 0 ? (
           <EmptyListNote textKey="history.empty" />
         ) : (
           <DateSummaryCards
             companyId={companyId}
-            items={dates.data.items}
+            items={monthItems}
             onOpen={openDate}
             canEditPayment={canEditPayment}
             onPaymentSaved={() => void dates.refetch()}
