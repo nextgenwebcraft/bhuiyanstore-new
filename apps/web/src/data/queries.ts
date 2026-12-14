@@ -188,6 +188,17 @@ export function useCompanyCapitalYear(companyId: string, year: string) {
   });
 }
 
+/** D168 History → মাস তুলনা: DSR sales of months `a` and `b`. */
+export function useHistoryMonthCompare(companyId: string, a: string, b: string) {
+  const service = useService();
+  const actorId = useActorId();
+  return useQuery({
+    queryKey: queryKeys.historyMonthCompare(actorId, companyId, a, b),
+    queryFn: ({ signal }) => service.getHistoryMonthCompare(companyId, { a, b }, { signal }),
+    placeholderData: keepPreviousData,
+  });
+}
+
 /** D157 History → ডিএসআর শিট: SR × product totals for one month. */
 export function useHistoryDsrSrMonth(companyId: string, month: string) {
   const service = useService();

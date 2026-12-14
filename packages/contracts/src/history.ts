@@ -184,3 +184,63 @@ export const historyDsrSrRangeSchema = z.object({
   srs: z.array(srMonthSalesSchema),
 });
 export type HistoryDsrSrRange = z.infer<typeof historyDsrSrRangeSchema>;
+
+/** D168: one figure in month ক (`a`) and month খ (`b`); পার্থক্য = খ − ক, % against |ক|. */
+export const figureChangeSchema = z.object({
+  a: decimalStringSchema,
+  b: decimalStringSchema,
+  diff: decimalStringSchema,
+  /** One decimal place; null when ক is zero. */
+  percent: decimalStringSchema.nullable(),
+});
+export type FigureChange = z.infer<typeof figureChangeSchema>;
+
+/** D168: the D157 taka chain of both months; `salesProfit` only with cost + profit view. */
+const salesMoneyChangeSchema = z.object({
+  issuedValue: figureChangeSchema,
+  returnValue: figureChangeSchema,
+  totalSales: figureChangeSchema,
+  damageSaleValue: figureChangeSchema,
+  commission: figureChangeSchema,
+  salesProfit: figureChangeSchema.optional(),
+});
+
+const comparedMonthSchema = z.object({
+  month: monthSchema,
+  from: businessDateSchema,
+  /** Today for the current month. */
+  to: businessDateSchema,
+  /** False while the month is still running (`to` is before its last day). */
+  complete: z.boolean(),
+});
+
+/** D168 History → মাস তুলনা: DSR sales (posted sheets) of two months side by side. */
+export const historyMonthCompareSchema = z.object({
+  a: comparedMonthSchema,
+  b: comparedMonthSchema,
+  /** Go-live date; months wholly before it have no sales. */
+  cutoffDate: businessDateSchema.nullable(),
+  totals: salesMoneyChangeSchema,
+  products: z.array(
+    z.object({
+      productId: idSchema,
+      productName: z.string(),
+      sku: z.string(),
+      piecesPerCarton: decimalStringSchema,
+      /** বিক্রি = সামারি − ফেরত, in pieces. */
+      delivered: figureChangeSchema,
+      totalSales: figureChangeSchema,
+      salesProfit: figureChangeSchema.optional(),
+    }),
+  ),
+  srs: z.array(
+    z.object({
+      srId: idSchema,
+      srName: z.string(),
+      totalSales: figureChangeSchema,
+      commission: figureChangeSchema,
+      salesProfit: figureChangeSchema.optional(),
+    }),
+  ),
+});
+export type HistoryMonthCompare = z.infer<typeof historyMonthCompareSchema>;

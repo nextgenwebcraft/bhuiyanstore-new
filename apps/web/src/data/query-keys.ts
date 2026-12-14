@@ -201,6 +201,14 @@ export const queryKeys = {
       date ?? "",
       status,
     ] as const,
+  /** D168 History → মাস তুলনা (DSR sales; refetched when sheets post). */
+  historyMonthCompare: (actorId: string, companyId: string, a: string, b: string) =>
+    [
+      ...companyResource(actorId, companyId, resourceIds.dsrDay),
+      "history-month-compare",
+      a,
+      b,
+    ] as const,
   historyDsrSrMonth: (actorId: string, companyId: string, month: string) =>
     [
       ...companyResource(actorId, companyId, resourceIds.dsrDay),

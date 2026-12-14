@@ -18,6 +18,7 @@ import {
   fieldVisitSchema,
   historyDsrPageSchema,
   historyDsrSrMonthSchema,
+  historyMonthCompareSchema,
   historyDsrSrRangeSchema,
   historyMoneyPageSchema,
   historyStockDateSummariesSchema,
@@ -271,6 +272,12 @@ export function createHttpService(onUnauthenticated: () => void): HttpDistributi
       request(
         companyCapitalYearSchema,
         `${company(companyId)}/capital-years?${new URLSearchParams({ year }).toString()}`,
+        options,
+      ),
+    getHistoryMonthCompare: (companyId, months, options) =>
+      request(
+        historyMonthCompareSchema,
+        `${company(companyId)}/history/month-compare?${new URLSearchParams(months).toString()}`,
         options,
       ),
     getHistoryDsrSrMonth: (companyId, month, options) =>

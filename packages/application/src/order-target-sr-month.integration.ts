@@ -7,7 +7,7 @@ import type { AppContext } from "./context";
 import { getDashboardSummary, postDsrDay, postStockEntries, saveDsrDay } from "./daily";
 import { toDbDate } from "./dates";
 import { AppError } from "./errors";
-import { getDsrSrMonth, getDsrSrRange } from "./history-reports";
+import { getDsrSrMonth, getDsrSrRange, getMonthCompare } from "./history-reports";
 import { createOrderTarget, listOrderTargets, updateOrderTarget } from "./order-targets";
 import { createProduct } from "./products";
 import { createStaff } from "./staff";
@@ -269,5 +269,58 @@ describe("D160: dashboard এসআর অনুযায়ী → 👁 product
     }
     const july = await getDsrSrRange(ctx, company, { from: "2026-07-01", to: "2026-07-31" });
     expect(july.srs).toEqual([]);
+  });
+});
+
+describe("D168: History → মাস তুলনা", () => {
+  it("puts two months side by side with খ − ক and the % against ক", async () => {
+    const compare = await getMonthCompare(ctx, company, { a: "2026-07", b: "2026-08" });
+    expect(compare.cutoffDate).toBe("2026-08-01");
+    expect(compare.a).toEqual({
+      month: "2026-07",
+      from: "2026-07-01",
+      to: "2026-07-31",
+      complete: true,
+    });
+    // July is before go-live: nothing to compare against, so no %.
+    expect(compare.totals.totalSales).toEqual({
+      a: "0.00",
+      b: "204.00",
+      diff: "204.00",
+      percent: null,
+    });
+    // Same figures as History → ডিএসআর শিট for August (Rana 156 + Karim 48).
+    const august = await getDsrSrMonth(ctx, company, "2026-08");
+    for (const sr of august.srs) {
+      const row = must(compare.srs.find((s) => s.srId === sr.srId));
+      expect(row.totalSales.b).toBe(sr.totals.totalSales);
+      expect(row.salesProfit?.b).toBe(sr.totals.salesProfit);
+    }
+    expect(compare.srs.map((s) => s.srName)).toEqual(["Karim", "Rana"]);
+    // Every SR's Alpha added: 13 + 4 pieces.
+    expect(compare.products).toHaveLength(1);
+    expect(must(compare.products[0]).delivered).toEqual({
+      a: "0",
+      b: "17",
+      diff: "17",
+      percent: null,
+    });
+
+    const back = await getMonthCompare(ctx, company, { a: "2026-08", b: "2026-07" });
+    expect(back.totals.salesProfit).toEqual({
+      a: "34.00",
+      b: "0.00",
+      diff: "-34.00",
+      percent: "-100.0",
+    });
+  });
+
+  it("refuses a future month", async () => {
+    const next = Number(todayBusinessDate().slice(0, 4)) + 1;
+    await expectField(
+      getMonthCompare(ctx, company, { a: "2026-08", b: `${next}-01` }),
+      "month",
+      "validation.month.invalid",
+    );
   });
 });
