@@ -59,7 +59,7 @@ describe("hubs", () => {
     expect([...new Set([...companyTabs, ...masterTabs])].sort()).toEqual([...built].sort());
   });
 
-  it("is the company hubs in sidebar order, Alt+1…8 by position, dashboard first", () => {
+  it("is the company hubs in sidebar order, Alt+1…9 by position, dashboard first", () => {
     expect(hubs.map((h) => h.id)).toEqual([
       "dashboard",
       "sales",
@@ -68,9 +68,10 @@ describe("hubs", () => {
       "money",
       "ledgers",
       "history",
+      "compare",
       "setup",
     ]);
-    expect(hubs.map((h) => h.shortcut)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(hubs.map((h) => h.shortcut)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(hubs[0]?.tabs.map((tab) => tab.path)).toEqual([""]);
     for (const hub of [...hubs, ...masterHubs]) {
       expect(bn[hub.labelKey]).toBeTruthy();
@@ -247,6 +248,9 @@ describe("hubs", () => {
     expect(managerPaths).toContain("finance/old-damage");
     // D164: ড্যামেজ ও ইনসেনটিভ রিসিভ too.
     expect(managerPaths).toContain("finance/claims");
+    // D168: মাস তুলনা, its own module.
+    expect(managerPaths).toContain("reports/month-compare");
+    expect(managerPaths).not.toContain("history/monthly-summary");
     expect(managerPaths).not.toContain("finance/cash-book");
     expect(managerPaths).not.toContain("history/orders");
     expect(managerPaths).not.toContain("masters/products");

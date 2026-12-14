@@ -12,6 +12,7 @@ export { getAbsentFee, getPayrollRun, payrollCommand, savePayrollRun } from "./p
 export {
   getDsrSrMonth,
   getDsrSrRange,
+  getMonthCompare,
   getMonthlySummary,
   listSalaryHistory,
 } from "./history-reports";

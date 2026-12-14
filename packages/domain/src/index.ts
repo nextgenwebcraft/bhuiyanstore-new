@@ -116,6 +116,16 @@ export {
   type StaffRoleRef,
 } from "./month/monthly-summary";
 export {
+  SALES_MONEY_KEYS,
+  figureChange,
+  productSalesTotals,
+  salesMoneyTotals,
+  type FigureChange,
+  type ProductSalesTotal,
+  type SalesMoney,
+  type SalesMoneyKey,
+} from "./month/month-compare";
+export {
   dashboardDamageTotal,
   dashboardTotals,
   heldDamageValue,

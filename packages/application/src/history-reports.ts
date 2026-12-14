@@ -1,29 +1,37 @@
 import {
   historyDsrSrMonthSchema,
   historyDsrSrRangeSchema,
+  historyMonthCompareSchema,
   monthSchema,
   monthlySummarySchema,
   salaryHistorySchema,
   type HistoryDsrSrMonth,
   type HistoryDsrSrRange,
+  type HistoryMonthCompare,
   type MonthlySummary,
   type SalaryHistory,
 } from "@bsd/contracts";
 import {
   MONEY_KIND_EFFECTS,
+  SALES_MONEY_KEYS,
   cashPayWithBonus,
+  figureChange,
   firstOfMonth,
   lastOfMonth,
   monthKhoroch,
   monthNetProfit,
   monthOf,
+  productSalesTotals,
   recoveryTotal,
   roundSettlement,
+  salesMoneyTotals,
   srProductSales,
   sumAmounts,
   todayBusinessDate,
   toDecimal,
   type MoneyKind,
+  type SalesMoney,
+  type SalesMoneyKey,
   type SrProductSales,
   type StaffRoleRef,
 } from "@bsd/domain";
@@ -32,7 +40,7 @@ import type { AppContext } from "./context";
 import { dashboardOf, requireAll } from "./daily";
 import { fromDbDate, toDbDate } from "./dates";
 import { invalid } from "./errors";
-import { namesFor, rangeRun } from "./ledger";
+import { liveOpening, namesFor, rangeRun } from "./ledger";
 import { staffCompanyIds } from "./master";
 import { plain } from "./numeric";
 import { unpostedSalaryCount } from "./payroll";
@@ -452,3 +460,115 @@ async function srSales(ctx: AppContext, access: CompanyAccess, from: string, to:
 
 type MoneyKey =
   "issuedValue" | "returnValue" | "totalSales" | "damageSaleValue" | "commission" | "salesProfit";
+
+/**
+ * D168 History → মাস তুলনা: the DSR sales of month ক (`a`) and month খ (`b`) side by side —
+ * totals, per product (every SR added) and per SR — each with খ − ক and the % change. Same rows
+ * as History → ডিএসআর শিট (`srProductSales`); the current month runs to today (`complete`
+ * false). A future month is refused; a month before the go-live cutoff has no sales.
+ */
+export async function getMonthCompare(
+  ctx: AppContext,
+  companyId: string,
+  query: { a?: unknown; b?: unknown },
+): Promise<HistoryMonthCompare> {
+  const access = await requirePermission(ctx, companyId, "sale.view");
+  const today = todayBusinessDate();
+  const months = [parseMonth(query.a), parseMonth(query.b)] as const;
+  if (months.some((month) => month > monthOf(today))) {
+    throw invalid("month", "validation.month.invalid");
+  }
+  const canSeeProfit =
+    access.permissions.includes("inventory.cost_view") &&
+    access.permissions.includes("report.profit_view");
+  const [a, b] = months.map((month) => {
+    const last = lastOfMonth(month);
+    const to = last > today ? today : last;
+    return { month, from: firstOfMonth(month), to, complete: to === last };
+  }) as [ComparedMonth, ComparedMonth];
+
+  const opening = await liveOpening(ctx.db, companyId);
+  const rowsOf = async (m: ComparedMonth) => {
+    const run = await rangeRun(ctx.db, access, m.from, m.to, opening);
+    return run ? srProductSales(run.output.days) : [];
+  };
+  const [rowsA, rowsB, names] = await Promise.all([
+    rowsOf(a),
+    rowsOf(b),
+    namesFor(ctx.db, access, a.to > b.to ? a.to : b.to),
+  ]);
+
+  const zero = Object.fromEntries(SALES_MONEY_KEYS.map((key) => [key, "0"])) as SalesMoney;
+  const change = (key: SalesMoneyKey, x: SalesMoney | undefined, y: SalesMoney | undefined) =>
+    figureChange((x ?? zero)[key], (y ?? zero)[key]);
+  const profit = (x: SalesMoney | undefined, y: SalesMoney | undefined) =>
+    canSeeProfit ? { salesProfit: change("salesProfit", x, y) } : {};
+
+  const productOrder = new Map(names.products.map((p, index) => [p.id, index]));
+  const productOf = new Map(names.products.map((p) => [p.id, p]));
+  const productsA = new Map(productSalesTotals(rowsA).map((p) => [p.productId as string, p]));
+  const productsB = new Map(productSalesTotals(rowsB).map((p) => [p.productId as string, p]));
+  const products = [...new Set([...productsA.keys(), ...productsB.keys()])]
+    .sort(
+      (x, y) =>
+        (productOrder.get(x) ?? Number.MAX_SAFE_INTEGER) -
+        (productOrder.get(y) ?? Number.MAX_SAFE_INTEGER),
+    )
+    .map((productId) => {
+      const x = productsA.get(productId);
+      const y = productsB.get(productId);
+      const product = productOf.get(productId);
+      return {
+        productId,
+        productName: product?.name ?? "",
+        sku: product?.sku ?? "",
+        piecesPerCarton: product?.piecesPerCarton ?? "1",
+        delivered: figureChange(x?.delivered ?? "0", y?.delivered ?? "0", false),
+        totalSales: change("totalSales", x, y),
+        ...profit(x, y),
+      };
+    });
+
+  const bySr = (rows: readonly SrProductSales[]) =>
+    new Map(
+      [...new Set(rows.map((r) => r.srId as string))].map((srId) => [
+        srId,
+        salesMoneyTotals(rows.filter((r) => r.srId === srId)),
+      ]),
+    );
+  const srsA = bySr(rowsA);
+  const srsB = bySr(rowsB);
+  const srs = [...new Set([...srsA.keys(), ...srsB.keys()])]
+    .map((srId) => {
+      const x = srsA.get(srId);
+      const y = srsB.get(srId);
+      return {
+        srId,
+        srName: names.staff.get(srId) ?? "",
+        totalSales: change("totalSales", x, y),
+        commission: change("commission", x, y),
+        ...profit(x, y),
+      };
+    })
+    .sort((x, y) => x.srName.localeCompare(y.srName, "bn"));
+
+  const totalsA = salesMoneyTotals(rowsA);
+  const totalsB = salesMoneyTotals(rowsB);
+  return historyMonthCompareSchema.parse({
+    a,
+    b,
+    cutoffDate: opening?.cutoffDate ?? null,
+    totals: {
+      issuedValue: change("issuedValue", totalsA, totalsB),
+      returnValue: change("returnValue", totalsA, totalsB),
+      totalSales: change("totalSales", totalsA, totalsB),
+      damageSaleValue: change("damageSaleValue", totalsA, totalsB),
+      commission: change("commission", totalsA, totalsB),
+      ...profit(totalsA, totalsB),
+    },
+    products,
+    srs,
+  });
+}
+
+type ComparedMonth = HistoryMonthCompare["a"];

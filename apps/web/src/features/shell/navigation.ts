@@ -77,6 +77,14 @@ export const navigation: readonly NavSection[] = [
     ],
   },
   {
+    // D168: মাস তুলনা, its own sidebar module (owner 2026-12-14). Profit columns need
+    // inventory.cost_view + report.profit_view.
+    id: "compare",
+    labelKey: "nav.compare",
+    module: "sales",
+    items: [item("reports/month-compare", "nav.compare", "sale.view")],
+  },
+  {
     id: "purchases",
     labelKey: "nav.purchases",
     module: "purchases",
@@ -143,6 +151,7 @@ export type HubId =
   | "ledgers"
   | "monthEnd"
   | "history"
+  | "compare"
   | "setup"
   | "staff"
   | "companies"
@@ -236,6 +245,12 @@ const hubDefinitions: readonly Omit<Hub, "shortcut">[] = [
       { path: "history/dsr-sheets" },
       { path: "history/targets" },
     ],
+  },
+  {
+    id: "compare",
+    labelKey: "nav.compare",
+    icon: "compare",
+    tabs: [{ path: "reports/month-compare" }],
   },
   {
     id: "setup",

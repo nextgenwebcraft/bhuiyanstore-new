@@ -66,6 +66,7 @@ import type {
   ShareholderUpdateRequest,
   HistoryDsrPage,
   HistoryDsrSrMonth,
+  HistoryMonthCompare,
   HistoryDsrSrRange,
   HistoryMoneyKindGroup,
   HistoryMoneyPage,
@@ -361,6 +362,12 @@ export interface DistributionService {
     query: HistoryPageQuery,
     options?: RequestOptions,
   ): Promise<HistoryDsrPage>;
+  /** D168 History → মাস তুলনা: DSR sales of months `a` and `b` side by side. */
+  getHistoryMonthCompare(
+    companyId: string,
+    months: { a: string; b: string },
+    options?: RequestOptions,
+  ): Promise<HistoryMonthCompare>;
   /** D157 History → ডিএসআর শিট: SR × product totals for one month. */
   getHistoryDsrSrMonth(
     companyId: string,
